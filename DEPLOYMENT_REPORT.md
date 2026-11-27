@@ -1,12 +1,13 @@
 # DEPLOYMENT_REPORT.md — VoiceHire
 
 ## Deployment Status
-- **Status**: **Ready for Deployment (Awaiting GitHub Push Authorization & Vercel Sign-In)**
-- **Hosting Platform**: **Vercel** (Primary — configured via `vercel.json`)
-- **Public URL**: Not yet live (generated upon Vercel deployment)
+- **Status**: **Live in Production (Publicly Accessible)**
+- **Hosting Platform**: **Vercel** (Project `voicehire` / `prj_6TEoaUhS6xYWEDEhXX6tCSYUZjNU`, configured via `vercel.json`)
+- **Public URL**: `https://voicehire-livid.vercel.app`
+- **GitHub Repository**: `https://github.com/kpranav1226-tech/voicehire` (`main` branch)
 
 > [!NOTE]
-> Per project rules, no push to GitHub was executed without explicit authorization, and neither Vercel CLI nor an authenticated Vercel account is present in this local environment. All build, routing, security, and repository preparations are complete and verified.
+> The public production domain `https://voicehire-livid.vercel.app` is live and serves HTTP `200 OK` without requiring a Vercel login. Team preview aliases (such as `voicehire-voice-hire.vercel.app`) remain protected by project `ssoProtection` (`all_except_custom_domains`).
 
 ---
 
@@ -43,9 +44,13 @@
 - **Marketplace Flows (`/hire`, `/bookings`, `/profile`)**: Verified worker filtering, worker detail modal (`Escape` close), 8-stage booking workflow, role selection, 1-click demo accounts, and mobile (`390×844`) + tablet (`820×700`) responsive layouts.
 - **Resilience**: Added `ErrorBoundary` recovery UI and offline status notice (`navigator.onLine`).
 
+## Live Production Verification (`https://voicehire-livid.vercel.app`)
+- **HTTP & SPA Routing (`curl`)**: Verified `HTTP 200 OK` (`Content-Length: 1008`) across `/`, `/find-work`, `/hire`, `/hire/post-job`, `/bookings`, `/profile`, and `/language`.
+- **Headers & Asset Caching**: Confirmed `Permissions-Policy: microphone=(self)`, `Strict-Transport-Security`, and `Cache-Control: public, max-age=31536000, immutable` on `/assets/index-YvQs-zmI.js` (`200 OK`, `459722` B) and `/assets/index-8z3q4aOI.css` (`200 OK`, `36851` B).
+- **Live Browser End-to-End Check**: Verified `https://voicehire-livid.vercel.app` in Chromium across desktop (`1280x800`) and mobile (`390x844`) with `0` console errors, `0` failed HTTP requests, working SPA reloads on `/find-work` and `/hire/post-job`, typed job search (`"painter Chittoor"`), Telugu/English switching on `/language`, and zero horizontal mobile overflow.
+
 ## Features Not Tested in This Environment
-- **Live Audio Microphone Capture & Native TTS Voices**: Automated headless Chromium lacks physical microphone hardware and OS speech packs; real spoken audio recognition and `speechSynthesis` voice playback must be verified on a physical Android/desktop browser over HTTPS after deploying to Vercel.
-- **Live Vercel Production Deployment**: Not yet deployed because GitHub push authorization and Vercel account login have not occurred.
+- **Live Audio Microphone Capture & Native TTS Voices**: Automated headless Chromium lacks physical microphone hardware and OS speech packs; real spoken audio recognition and `speechSynthesis` voice playback should be verified on a physical Android/desktop browser over HTTPS at `https://voicehire-livid.vercel.app`.
 - **Docker Container Run**: `Dockerfile` and `docker-compose.yml` are present, though Docker CLI is not installed on this machine.
 
 ---
@@ -53,21 +58,4 @@
 ## Known Limitations
 - All workers, jobs, and bookings are stored client-side in browser `localStorage` (no multi-user cloud database sync in this Part 1 prototype).
 - Web Speech API (`SpeechRecognition`) and `speechSynthesis` regional language availability depend on the visitor's browser and OS (best supported on Android Chrome and desktop Chrome/Edge; unsupported browsers automatically use the typed fallback).
-
----
-
-## Steps Required to Complete Public Deployment
-1. **Create a GitHub Repository** at `https://github.com/new` (e.g., `voicehire`).
-2. **Authorize & Push Local Repo** (from `C:\Users\kpran\.gemini\antigravity\scratch\voicehire`):
-   ```bash
-   git remote add origin https://github.com/<your-username>/voicehire.git
-   git push -u origin main
-   ```
-3. **Connect GitHub to Vercel**:
-   - Sign in at `https://vercel.com` → **Add New → Project** → import `voicehire` → click **Deploy** (settings are auto-read from `vercel.json`, with zero environment variables needed).
-   - *(Or deploy directly from terminal with `npx vercel login && npx vercel --prod`.)*
-4. **Verify Live Public URL**:
-   - Open your `https://<project>.vercel.app` URL on mobile Chrome and desktop.
-   - Refresh `/find-work` and `/hire/post-job` directly to verify SPA routing returns `200 OK` (no 404).
-   - Test allowing microphone permission over HTTPS in Chrome/Android.
-5. **Automatic Updates**: Every future push to `main` on GitHub automatically rebuilds and updates your live Vercel site.
+- Automatic Vercel rebuilds on future `git push` require linking the Vercel GitHub App integration in Vercel Project Settings → Git (`git_namespaces` was empty at deployment time; current production was triggered explicitly from the public GitHub repository via `create_deployment`).
