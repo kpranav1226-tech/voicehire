@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@theme {
+  /* Deep Botanical Forest Palette */
+  --color-primary-50: #eff5f0;
+  --color-primary-100: #d9e7dc;
+  --color-primary-200: #b5d1bc;
+  --color-primary-300: #87b493;
+  --color-primary-400: #4c8c62;
+  --color-primary-500: #28643e;
+  --color-primary-600: #1e4f31;
+  --color-primary-700: #173d25;
+  --color-primary-800: #112d1c;
+  --color-primary-900: #0a1c11;
+
+  /* Warm Alabaster, Linen & Stone Surfaces */
+  --color-surface-50: #f8f5ee;
+  --color-surface-100: #f4f0e6;
+  --color-surface-200: #ebe5d8;
+  --color-surface-300: #dfd7c7;
+  --color-surface-400: #c8bea9;
+
+  /* Ink Neutrals */
+  --color-ink-900: #1c1b18;
+  --color-ink-700: #434039;
+  --color-ink-500: #6f6a5f;
+
+  /* Grounded Semantic Accents */
+  --color-accent-amber: #b45309;
+  --color-accent-amber-light: #fef5e6;
+  --color-accent-red: #b91c1c;
+  --color-accent-red-light: #fef2f2;
+  --color-accent-blue: #1d4ed8;
+  --color-accent-blue-light: #eff6ff;
+
+  /* Deliberate Typography Pairing */
+  --font-serif: 'Fraunces', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+
+  /* Spacing scale */
+  --spacing-18: 4.5rem;
+  --spacing-22: 5.5rem;
+}
+
+/* Base styles */
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-surface-50);
+  color: var(--color-ink-900);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-display {
+  font-family: var(--font-serif);
+  font-variation-settings: "SOFT" 50;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible Focus Styles */
+*:focus-visible {
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: 2px;
+}
+
+/* Hide scrollbars on horizontal filter rails while keeping scrollability */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Calm voice recording pulse */
+@keyframes voice-bar {
+  0%, 100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-voice-bar {
+  animation: voice-bar 0.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-voice-bar {
+    animation: none;
+  }
+}

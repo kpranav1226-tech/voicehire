@@ -1,0 +1,205 @@
+// ============================================================
+// VoiceHire — localStorage Persistence Store
+// ============================================================
+
+import type { Worker, Job, Booking, Customer } from '../types/index.ts';
+import { DEMO_WORKERS, DEMO_JOBS, DEMO_BOOKINGS, DEMO_CUSTOMERS } from '../data/demo.ts';
+
+const STORAGE_KEYS = {
+  workers: 'voicehire_workers',
+  jobs: 'voicehire_jobs',
+  bookings: 'voicehire_bookings',
+  customers: 'voicehire_customers',
+  currentUser: 'voicehire_current_user',
+} as const;
+
+function loadFromStorage<T>(key: string, fallback: T[]): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      return JSON.parse(raw) as T[];
+    }
+  } catch {
+    // corrupted data — reset
+    localStorage.removeItem(key);
+  }
+  return fallback;
+}
+
+function saveToStorage<T>(key: string, data: T[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch {
+    console.warn('VoiceHire: Failed to save to localStorage');
+  }
+}
+
+// ---- Workers ----
+
+export function getWorkers(): Worker[] {
+  return loadFromStorage<Worker>(STORAGE_KEYS.workers, DEMO_WORKERS);
+}
+
+export function getWorkerById(id: string): Worker | undefined {
+  return getWorkers().find((w) => w.id === id);
+}
+
+export function saveWorker(worker: Worker): void {
+  const workers = getWorkers();
+  const idx = workers.findIndex((w) => w.id === worker.id);
+  if (idx >= 0) {
+    workers[idx] = worker;
+  } else {
+    workers.push(worker);
+  }
+  saveToStorage(STORAGE_KEYS.workers, workers);
+}
+
+export function searchWorkers(query: string, filters?: {
+  profession?: string;
+  location?: string;
+  availability?: string;
+  maxWage?: number;
+}): Worker[] {
+  let results = getWorkers();
+  const q = query.toLowerCase().trim();
+
+  if (q) {
+    results = results.filter(
+      (w) =>
+        w.name.toLowerCase().includes(q) ||
+        w.profession.toLowerCase().includes(q) ||
+        w.skills.some((s) => s.toLowerCase().includes(q)) ||
+        w.location.toLowerCase().includes(q)
+    );
+  }
+
+  if (filters?.profession) {
+    results = results.filter((w) => w.profession === filters.profession);
+  }
+  if (filters?.location) {
+    results = results.filter((w) =>
+      w.location.toLowerCase().includes(filters.location!.toLowerCase())
+    );
+  }
+  if (filters?.availability) {
+    results = results.filter((w) => w.availability === filters.availability);
+  }
+  if (filters?.maxWage) {
+    results = results.filter((w) => w.minimumWage <= filters.maxWage!);
+  }
+
+  return results;
+}
+
+// ---- Jobs ----
+
+export function getJobs(): Job[] {
+  return loadFromStorage<Job>(STORAGE_KEYS.jobs, DEMO_JOBS);
+}
+
+export function getJobById(id: string): Job | undefined {
+  return getJobs().find((j) => j.id === id);
+}
+
+export function saveJob(job: Job): void {
+  const jobs = getJobs();
+  const idx = jobs.findIndex((j) => j.id === job.id);
+  if (idx >= 0) {
+    jobs[idx] = job;
+  } else {
+    jobs.push(job);
+  }
+  saveToStorage(STORAGE_KEYS.jobs, jobs);
+}
+
+export function getOpenJobs(): Job[] {
+  return getJobs().filter((j) => j.status === 'open');
+}
+
+// ---- Bookings ----
+
+export function getBookings(): Booking[] {
+  return loadFromStorage<Booking>(STORAGE_KEYS.bookings, DEMO_BOOKINGS);
+}
+
+export function getBookingById(id: string): Booking | undefined {
+  return getBookings().find((b) => b.id === id);
+}
+
+export function saveBooking(booking: Booking): void {
+  const bookings = getBookings();
+  const idx = bookings.findIndex((b) => b.id === booking.id);
+  if (idx >= 0) {
+    bookings[idx] = booking;
+  } else {
+    bookings.push(booking);
+  }
+  saveToStorage(STORAGE_KEYS.bookings, bookings);
+}
+
+export function getBookingsForWorker(workerId: string): Booking[] {
+  return getBookings().filter((b) => b.workerId === workerId);
+}
+
+export function getBookingsForCustomer(customerId: string): Booking[] {
+  return getBookings().filter((b) => b.customerId === customerId);
+}
+
+// ---- Customers ----
+
+export function getCustomers(): Customer[] {
+  return loadFromStorage<Customer>(STORAGE_KEYS.customers, DEMO_CUSTOMERS);
+}
+
+export function saveCustomer(customer: Customer): void {
+  const customers = getCustomers();
+  const idx = customers.findIndex((c) => c.id === customer.id);
+  if (idx >= 0) {
+    customers[idx] = customer;
+  } else {
+    customers.push(customer);
+  }
+  saveToStorage(STORAGE_KEYS.customers, customers);
+}
+
+// ---- Current User ----
+
+export type UserRole = 'worker' | 'customer';
+
+export interface CurrentUser {
+  id: string;
+  role: UserRole;
+  name: string;
+}
+
+export function getCurrentUser(): CurrentUser | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.currentUser);
+    if (raw) return JSON.parse(raw) as CurrentUser;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function setCurrentUser(user: CurrentUser | null): void {
+  if (user) {
+    localStorage.setItem(STORAGE_KEYS.currentUser, JSON.stringify(user));
+  } else {
+    localStorage.removeItem(STORAGE_KEYS.currentUser);
+  }
+}
+
+// ---- Utilities ----
+
+export function generateId(prefix: string): string {
+  return `${prefix}${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function resetDemoData(): void {
+  saveToStorage(STORAGE_KEYS.workers, DEMO_WORKERS);
+  saveToStorage(STORAGE_KEYS.jobs, DEMO_JOBS);
+  saveToStorage(STORAGE_KEYS.bookings, DEMO_BOOKINGS);
+  saveToStorage(STORAGE_KEYS.customers, DEMO_CUSTOMERS);
+}
