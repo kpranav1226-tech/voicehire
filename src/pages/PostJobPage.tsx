@@ -15,6 +15,7 @@ import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 import { TextArea } from '../components/ui/TextArea';
 import { VoiceInput } from '../components/voice/VoiceInput';
+import { TapToTalkControl } from '../components/voice/TapToTalkControl';
 import { Badge } from '../components/ui/Badge';
 import { ProfessionIcon } from '../components/ui/ProfessionIcon';
 import { StarRating } from '../components/ui/StarRating';
@@ -26,6 +27,13 @@ import { matchWorkersToJob, getMatchLabel } from '../engine/matching.ts';
 import { createBooking, selectWorkerForBooking } from '../engine/booking.ts';
 import { parseCustomerJobSpeech } from '../engine/speechParser.ts';
 import type { UncertainFields } from '../engine/speechParser.ts';
+import {
+  extractJobFormUpdate,
+  getMissingJobFields,
+  type JobMissingField,
+} from '../engine/fastFormExtractor.ts';
+import { speakInLanguage, stopSpeaking } from '../engine/tts.ts';
+import { formatJobPublishedSpeech, formatRupeesSpoken } from '../engine/conversationalFormatter.ts';
 
 type Step = 'speak' | 'details' | 'preview' | 'matches';
 
@@ -36,7 +44,7 @@ const CUSTOMER_VOICE_EXAMPLES = [
 ];
 
 export function PostJobPage() {
-  const { t, tProfession, speakConfirmation } = useLanguage();
+  const { language, t, tProfession, ttsEnabled } = useLanguage();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const preselectedWorkerId = searchParams.get('workerId');
@@ -60,6 +68,101 @@ export function PostJobPage() {
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [savedJob, setSavedJob] = useState<Job | null>(null);
+  const [assistantFeedback, setAssistantFeedback] = useState<string | null>(null);
+  const [isAssistantSpeaking, setIsAssistantSpeaking] = useState(false);
+  const [awaitingPublishConfirm, setAwaitingPublishConfirm] = useState(false);
+
+  const missingFields = getMissingJobFields(formData);
+  const activeMissingField: JobMissingField | null = missingFields[0] ?? null;
+
+  const missingQuestionMap: Record<JobMissingField, string> = {
+    category: 'What kind of worker do you need?',
+    description: 'What work do you need done?',
+    location: 'Where is the work located?',
+    preferredDate: 'When do you need the work done?',
+    budget: 'What is your budget in rupees?',
+  };
+
+  const currentPrompt = awaitingPublishConfirm
+    ? `You're looking for a ${formData.category ? PROFESSION_LABELS[formData.category as Profession].toLowerCase() : 'worker'} in ${formData.location} for ${formatRupeesSpoken(Number(formData.budget))}. Should I publish this job?`
+    : activeMissingField
+      ? missingQuestionMap[activeMissingField]
+      : 'All required details are filled! Say "Submit" or tap Preview to review.';
+
+  function speakShort(text: string) {
+    if (!ttsEnabled || !text.trim()) return;
+    setIsAssistantSpeaking(true);
+    const started = speakInLanguage(text, language, {
+      onEnd: () => setIsAssistantSpeaking(false),
+    });
+    if (!started) setIsAssistantSpeaking(false);
+  }
+
+  function handleTapToTalkUtterance(utterance: string) {
+    setSpokenTranscript(utterance);
+    if (awaitingPublishConfirm) {
+      const cmd = extractJobFormUpdate(utterance, formData, activeMissingField).command;
+      if (cmd === 'confirm' || cmd === 'submit') {
+        setAwaitingPublishConfirm(false);
+        handleConfirmAndPublish();
+        return;
+      }
+      if (cmd === 'cancel') {
+        setAwaitingPublishConfirm(false);
+        setAssistantFeedback('Okay, cancelled publishing.');
+        speakShort('Okay, you can keep editing.');
+        return;
+      }
+    }
+
+    const res = extractJobFormUpdate(utterance, formData, activeMissingField);
+
+    if (res.command === 'go_back') {
+      navigate('/hire');
+      return;
+    }
+    if (res.command === 'repeat') {
+      speakShort(currentPrompt);
+      return;
+    }
+    if (res.command === 'cancel') {
+      setAwaitingPublishConfirm(false);
+      setAssistantFeedback('Cancelled.');
+      return;
+    }
+    if (res.command === 'submit') {
+      if (res.missingRequired.length === 0) {
+        setAwaitingPublishConfirm(true);
+        const summary = `You're looking for a ${formData.category ? PROFESSION_LABELS[formData.category as Profession].toLowerCase() : 'worker'} in ${formData.location} for ${formatRupeesSpoken(Number(formData.budget))}. Should I publish this job?`;
+        setAssistantFeedback('Ready to publish — please confirm.');
+        speakShort(summary);
+      } else {
+        const q = res.nextQuestion || 'Please fill in the remaining details first.';
+        setAssistantFeedback(q);
+        speakShort(q);
+      }
+      return;
+    }
+
+    setFormData(res.updatedForm);
+    setErrors({});
+
+    if (step === 'speak' && res.newlyFilled.length > 0) {
+      setStep('details');
+    }
+
+    if (res.missingRequired.length === 0) {
+      setAwaitingPublishConfirm(true);
+      const summary = `${res.acknowledgement} You're looking for a ${res.updatedForm.category ? PROFESSION_LABELS[res.updatedForm.category as Profession].toLowerCase() : 'worker'} in ${res.updatedForm.location} for ${formatRupeesSpoken(Number(res.updatedForm.budget))}. Should I publish this job?`;
+      setAssistantFeedback('All required fields filled — confirm to publish.');
+      speakShort(summary);
+    } else if (res.nextQuestion) {
+      setAwaitingPublishConfirm(false);
+      const reply = res.newlyFilled.length > 0 ? `${res.acknowledgement} ${res.nextQuestion}` : res.acknowledgement;
+      setAssistantFeedback(reply);
+      speakShort(reply);
+    }
+  }
 
   function validate(): boolean {
     const e: Record<string, string> = {};
@@ -128,7 +231,10 @@ export function PostJobPage() {
     saveJob(job);
     setSavedJob(job);
     setStep('matches');
-    speakConfirmation('postJob.publishedTts');
+    if (ttsEnabled) {
+      const matchedWorkers = matchWorkersToJob(job, getWorkers());
+      speakInLanguage(formatJobPublishedSpeech(job, matchedWorkers.length), language);
+    }
   }
 
   function handleSelectWorker(workerId: string) {
@@ -173,16 +279,38 @@ export function PostJobPage() {
           </span>
         </div>
 
-        <Card padding="lg" className="border-primary-200">
-          <VoiceInput
-            onComplete={handleVoiceTranscriptComplete}
-            placeholder="e.g., I need a painter to paint two rooms in Chittoor this Saturday. My budget is five thousand rupees."
-            label={t('postJob.speakLabel')}
-            confirmLabel={t('postJob.extractBtn')}
-            initialValue={spokenTranscript}
-            examples={CUSTOMER_VOICE_EXAMPLES}
-          />
-        </Card>
+        <TapToTalkControl
+          prompt={currentPrompt}
+          feedback={assistantFeedback}
+          isSpeaking={isAssistantSpeaking}
+          confirmationRequired={awaitingPublishConfirm}
+          onConfirm={handleConfirmAndPublish}
+          onCancelConfirmation={() => setAwaitingPublishConfirm(false)}
+          onRepeat={() => speakShort(currentPrompt)}
+          onStopSpeaking={() => {
+            stopSpeaking();
+            setIsAssistantSpeaking(false);
+          }}
+          onUtterance={handleTapToTalkUtterance}
+          placeholder="Or type: I need a painter in Chittoor tomorrow budget 3000..."
+          examples={CUSTOMER_VOICE_EXAMPLES}
+        />
+
+        <details className="text-xs text-ink-500">
+          <summary className="cursor-pointer font-medium hover:text-ink-900">
+            Prefer step-by-step transcript editing?
+          </summary>
+          <Card padding="md" className="mt-2 border-primary-200">
+            <VoiceInput
+              onComplete={handleVoiceTranscriptComplete}
+              placeholder="e.g., I need a painter to paint two rooms in Chittoor this Saturday. My budget is five thousand rupees."
+              label={t('postJob.speakLabel')}
+              confirmLabel={t('postJob.extractBtn')}
+              initialValue={spokenTranscript}
+              examples={CUSTOMER_VOICE_EXAMPLES}
+            />
+          </Card>
+        </details>
 
         <div className="text-center">
           <button
@@ -431,6 +559,25 @@ export function PostJobPage() {
             : 'Fill in the details below, or switch back to voice at any time.'}
         </p>
       </div>
+
+      {!existingJob && (
+        <TapToTalkControl
+          compact
+          prompt={currentPrompt}
+          feedback={assistantFeedback}
+          isSpeaking={isAssistantSpeaking}
+          confirmationRequired={awaitingPublishConfirm}
+          onConfirm={handleConfirmAndPublish}
+          onCancelConfirmation={() => setAwaitingPublishConfirm(false)}
+          onRepeat={() => speakShort(currentPrompt)}
+          onStopSpeaking={() => {
+            stopSpeaking();
+            setIsAssistantSpeaking(false);
+          }}
+          onUtterance={handleTapToTalkUtterance}
+          placeholder='Say or type e.g. "My budget is 4000" or "Change location to Tirupati"'
+        />
+      )}
 
       {spokenTranscript && (
         <div className="p-3.5 rounded-lg bg-surface-100 border border-surface-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">

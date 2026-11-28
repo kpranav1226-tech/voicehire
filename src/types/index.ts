@@ -113,6 +113,7 @@ export interface Job {
   location: string;
   preferredDate: string;
   budget: number;
+  paymentType?: 'per_job' | 'per_day' | 'hourly';
   materialsProvided: boolean;
   requirements: string;
   status: 'open' | 'assigned' | 'completed' | 'cancelled';

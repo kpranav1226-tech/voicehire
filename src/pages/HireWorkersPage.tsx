@@ -6,7 +6,7 @@ import { useState, useMemo } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Search, SlidersHorizontal, MapPin, Clock, IndianRupee,
-  ChevronRight, Briefcase, Pencil, Sparkles
+  ChevronRight, Briefcase, Pencil, Sparkles, XCircle
 } from 'lucide-react';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
@@ -17,7 +17,7 @@ import { Modal } from '../components/ui/Modal';
 import { StarRating } from '../components/ui/StarRating';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ProfessionIcon } from '../components/ui/ProfessionIcon';
-import { searchWorkers, getJobs, getWorkers, getCurrentUser } from '../store/index.ts';
+import { searchWorkers, getJobs, saveJob, getWorkers, getCurrentUser, getBookings } from '../store/index.ts';
 import { matchWorkersToJob, getMatchLabel } from '../engine/matching.ts';
 import { createBooking, selectWorkerForBooking } from '../engine/booking.ts';
 import { PROFESSION_LABELS } from '../types/index.ts';
@@ -41,6 +41,8 @@ export function HireWorkersPage() {
 
   const [selectedWorker, setSelectedWorker] = useState<Worker | null>(null);
   const [matchingJob, setMatchingJob] = useState<Job | null>(null);
+  const [jobsList, setJobsList] = useState<Job[]>(() => getJobs());
+  const [confirmCancelJobId, setConfirmCancelJobId] = useState<string | null>(null);
 
   const workers = useMemo(() => {
     return searchWorkers(query, {
@@ -51,12 +53,21 @@ export function HireWorkersPage() {
   }, [query, professionFilter, availabilityFilter, maxWageFilter]);
 
   const allWorkers = useMemo(() => getWorkers(), []);
-  const jobs = useMemo(() => getJobs(), []);
+  const jobs = jobsList;
+
+  function handleCancelJob(job: Job) {
+    saveJob({ ...job, status: 'cancelled' });
+    setJobsList(getJobs());
+    setConfirmCancelJobId(null);
+  }
 
   function handleSelectWorkerForJob(job: Job, workerId: string) {
-    const customerId = getCurrentUser()?.id ?? job.customerId ?? 'c1';
-    const booking = createBooking(job.id, workerId, customerId);
-    selectWorkerForBooking(booking.id, workerId);
+    const existing = getBookings().find((b) => b.jobId === job.id && b.workerId === workerId);
+    if (!existing) {
+      const customerId = getCurrentUser()?.id ?? job.customerId ?? 'c1';
+      const booking = createBooking(job.id, workerId, customerId);
+      selectWorkerForBooking(booking.id, workerId);
+    }
     setMatchingJob(null);
     navigate('/bookings');
   }
@@ -281,13 +292,25 @@ export function HireWorkersPage() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Link to={`/hire/post-job?editJobId=${job.id}`}>
                     <Button variant="outline" size="sm">
                       <Pencil size={14} className="mr-1.5" aria-hidden="true" />
                       {t('common.edit')}
                     </Button>
                   </Link>
+                  {job.status === 'open' && (
+                    confirmCancelJobId === job.id ? (
+                      <Button variant="danger" size="sm" onClick={() => handleCancelJob(job)}>
+                        Confirm Cancel
+                      </Button>
+                    ) : (
+                      <Button variant="ghost" size="sm" onClick={() => setConfirmCancelJobId(job.id)}>
+                        <XCircle size={14} className="mr-1" aria-hidden="true" />
+                        {t('common.cancel')}
+                      </Button>
+                    )
+                  )}
                   <Button size="sm" onClick={() => setMatchingJob(job)}>
                     <Sparkles size={14} className="mr-1.5" aria-hidden="true" />
                     {t('hire.viewMatches')}

@@ -6,7 +6,7 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  MapPin, Calendar, IndianRupee, Mic,
+  MapPin, Calendar, IndianRupee, Mic, Volume2, Square,
   CheckCircle, XCircle, ChevronRight, Briefcase,
   Sparkles, Check, X, AlertTriangle, RotateCcw
 } from 'lucide-react';
@@ -19,7 +19,8 @@ import { Modal } from '../components/ui/Modal';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ProfessionIcon } from '../components/ui/ProfessionIcon';
 import { VoiceInput } from '../components/voice/VoiceInput';
-import { getOpenJobs, getWorkers, getCurrentUser, getWorkerById } from '../store/index.ts';
+import { TapToTalkControl } from '../components/voice/TapToTalkControl';
+import { getOpenJobs, getWorkers, getCurrentUser, getWorkerById, getBookingsForWorker } from '../store/index.ts';
 import { PROFESSION_LABELS } from '../types/index.ts';
 import { useLanguage } from '../i18n/useLanguage.ts';
 import type { Job, Profession, Worker } from '../types/index.ts';
@@ -27,6 +28,16 @@ import { matchJobsToWorker, getMatchLabel } from '../engine/matching.ts';
 import { createBooking, selectWorkerForBooking, acceptBooking } from '../engine/booking.ts';
 import { parseWorkerJobSearchSpeech } from '../engine/speechParser.ts';
 import type { UncertainFields } from '../engine/speechParser.ts';
+import { extractFastJobSearchUpdate } from '../engine/fastFormExtractor.ts';
+import { parseGlobalVoiceNavigation } from '../engine/voiceNavigation.ts';
+import { useNavigate } from 'react-router-dom';
+import { speakInLanguage, stopSpeaking } from '../engine/tts.ts';
+import {
+  formatJobSearchSummarySpeech,
+  formatJobCardSpoken,
+  formatJobDetailsSpoken,
+  formatJobApplicationConfirmed,
+} from '../engine/conversationalFormatter.ts';
 
 const PROFESSIONS = Object.entries(PROFESSION_LABELS) as [Profession, string][];
 
@@ -39,7 +50,8 @@ const WORKER_VOICE_EXAMPLES = [
 type VoiceStage = 'speak' | 'confirm' | 'results';
 
 export function FindWorkPage() {
-  const { t, tProfession, speakConfirmation } = useLanguage();
+  const navigate = useNavigate();
+  const { language, setLanguage, t, tProfession, ttsEnabled } = useLanguage();
   const currentUser = getCurrentUser();
   const activeWorker = useMemo(() => {
     if (currentUser?.role === 'worker') {
@@ -65,6 +77,52 @@ export function FindWorkPage() {
   const [sortByMatch, setSortByMatch] = useState(true);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
 
+  function handleFastTapToTalkSearch(utterance: string) {
+    const navAction = parseGlobalVoiceNavigation(utterance);
+    if (navAction) {
+      if (navAction.type === 'switch_language') {
+        setLanguage(navAction.language, true);
+        return;
+      }
+      if (navAction.type === 'go_back') {
+        navigate(-1);
+        return;
+      }
+      if (navAction.type === 'navigate') {
+        if (ttsEnabled) speakInLanguage(navAction.spokenLabel, language);
+        navigate(navAction.path);
+        return;
+      }
+    }
+
+    const extracted = extractFastJobSearchUpdate(utterance, searchCriteria);
+    setSpokenTranscript(utterance);
+    setSearchCriteria({
+      profession: extracted.profession,
+      skillsText: extracted.skillsText,
+      location: extracted.location,
+      availabilityHint: extracted.availabilityHint,
+      minimumWage: extracted.minimumWage,
+    });
+    setUncertain(extracted.uncertain);
+    setCategoryFilter(extracted.profession);
+    setVoiceActiveFilter(true);
+    setSortByMatch(true);
+    setVoiceStage('results');
+
+    const matchingJobs = getOpenJobs().filter(
+      (j) => !extracted.profession || j.category === extracted.profession
+    );
+    if (ttsEnabled) {
+      speakInLanguage(
+        formatJobSearchSummarySpeech(matchingJobs, {
+          locationLabel: extracted.location || undefined,
+        }),
+        language
+      );
+    }
+  }
+
   function handleTranscriptConfirmed(transcript: string) {
     const parsed = parseWorkerJobSearchSpeech(transcript);
     setSpokenTranscript(transcript);
@@ -86,10 +144,17 @@ export function FindWorkPage() {
     setSortByMatch(true);
     setVoiceStage('results');
 
-    const matchingCount = getOpenJobs().filter(
+    const matchingJobs = getOpenJobs().filter(
       (j) => !searchCriteria.profession || j.category === searchCriteria.profession
-    ).length;
-    speakConfirmation('findWork.jobsFoundTts', { count: matchingCount });
+    );
+    if (ttsEnabled) {
+      speakInLanguage(
+        formatJobSearchSummarySpeech(matchingJobs, {
+          locationLabel: searchCriteria.location || undefined,
+        }),
+        language
+      );
+    }
   }
 
   function handleResetVoiceSearch() {
@@ -219,13 +284,29 @@ export function FindWorkPage() {
         </div>
 
         {voiceStage === 'speak' && (
-          <VoiceInput
-            label={t('findWork.voiceLabel')}
-            placeholder="e.g., I am looking for painting jobs in Chittoor..."
-            confirmLabel={t('findWork.extractBtn')}
-            examples={WORKER_VOICE_EXAMPLES}
-            onComplete={handleTranscriptConfirmed}
-          />
+          <div className="space-y-3">
+            <TapToTalkControl
+              prompt={t('findWork.voiceLabel')}
+              feedback={spokenTranscript ? `Heard: "${spokenTranscript}"` : null}
+              onUtterance={handleFastTapToTalkSearch}
+              placeholder="e.g., I am looking for painting jobs in Chittoor..."
+              examples={WORKER_VOICE_EXAMPLES}
+            />
+            <details className="text-xs text-ink-500">
+              <summary className="cursor-pointer font-medium hover:text-ink-900">
+                Or edit transcript manually before searching
+              </summary>
+              <div className="pt-3">
+                <VoiceInput
+                  label={t('findWork.voiceLabel')}
+                  placeholder="e.g., I am looking for painting jobs in Chittoor..."
+                  confirmLabel={t('findWork.extractBtn')}
+                  examples={WORKER_VOICE_EXAMPLES}
+                  onComplete={handleTranscriptConfirmed}
+                />
+              </div>
+            </details>
+          </div>
         )}
 
         {voiceStage === 'confirm' && (
@@ -473,7 +554,26 @@ function JobCard({
   reasons: { factor: string; label: string; score: number; detail: string }[];
   onClick: () => void;
 }) {
+  const { language, ttsEnabled } = useLanguage();
+  const [isReading, setIsReading] = useState(false);
   const matchLabel = matchScore !== null ? getMatchLabel(matchScore) : null;
+
+  function handleToggleRead(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (isReading) {
+      stopSpeaking();
+      setIsReading(false);
+      return;
+    }
+    if (!ttsEnabled) return;
+    setIsReading(true);
+    const started = speakInLanguage(
+      formatJobCardSpoken(job, { includeFollowUp: false }),
+      language,
+      { onEnd: () => setIsReading(false) }
+    );
+    if (!started) setIsReading(false);
+  }
 
   return (
     <Card hover padding="md" onClick={onClick} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}>
@@ -526,6 +626,17 @@ function JobCard({
             </div>
 
             <div className="flex items-center gap-2">
+              {ttsEnabled && (
+                <button
+                  type="button"
+                  onClick={handleToggleRead}
+                  aria-label={isReading ? 'Stop speaking' : `Read ${job.title} aloud`}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-surface-300 bg-surface-50 hover:bg-primary-50 text-ink-700 hover:text-primary-800 cursor-pointer"
+                >
+                  {isReading ? <Square size={11} fill="currentColor" aria-hidden="true" /> : <Volume2 size={12} aria-hidden="true" />}
+                  <span>{isReading ? 'Stop' : 'Listen'}</span>
+                </button>
+              )}
               {job.isDemo && <span>Demo request</span>}
               <ChevronRight size={16} aria-hidden="true" />
             </div>
@@ -537,15 +648,34 @@ function JobCard({
 }
 
 function JobDetailModal({ job, workerId, onClose }: { job: Job; workerId: string; onClose: () => void }) {
-  const { t, tProfession } = useLanguage();
-  const [accepted, setAccepted] = useState(false);
+  const { language, t, tProfession, ttsEnabled } = useLanguage();
+  const alreadyApplied = getBookingsForWorker(workerId).some((b) => b.jobId === job.id);
+  const [accepted, setAccepted] = useState(alreadyApplied);
   const [declined, setDeclined] = useState(false);
+  const [isSpeakingDetails, setIsSpeakingDetails] = useState(false);
 
   function handleAcceptJob() {
+    if (alreadyApplied || accepted) return;
     const booking = createBooking(job.id, workerId, job.customerId);
     selectWorkerForBooking(booking.id, workerId);
     acceptBooking(booking.id);
     setAccepted(true);
+    if (ttsEnabled) {
+      speakInLanguage(formatJobApplicationConfirmed(), language);
+    }
+  }
+
+  function handleReadDetails() {
+    if (isSpeakingDetails) {
+      stopSpeaking();
+      setIsSpeakingDetails(false);
+      return;
+    }
+    setIsSpeakingDetails(true);
+    const started = speakInLanguage(formatJobDetailsSpoken(job), language, {
+      onEnd: () => setIsSpeakingDetails(false),
+    });
+    if (!started) setIsSpeakingDetails(false);
   }
 
   return (
@@ -560,6 +690,15 @@ function JobDetailModal({ job, workerId, onClose }: { job: Job; workerId: string
             <div className="flex flex-wrap items-center gap-2 mt-1">
               <Badge variant="success">{tProfession(job.category)}</Badge>
               {job.isDemo && <Badge>{t('common.demoBadge')}</Badge>}
+              {ttsEnabled && (
+                <Button size="sm" variant="outline" onClick={handleReadDetails}>
+                  {isSpeakingDetails ? (
+                    <><Square size={12} fill="currentColor" className="mr-1.5" aria-hidden="true" />Stop Speaking</>
+                  ) : (
+                    <><Volume2 size={14} className="mr-1.5" aria-hidden="true" />Read Details Aloud</>
+                  )}
+                </Button>
+              )}
             </div>
           </div>
         </div>

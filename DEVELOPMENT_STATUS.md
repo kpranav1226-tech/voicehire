@@ -5,6 +5,15 @@
 
 ## Implemented Functionality
 - **Design System & Navigation**: Botanical forest palette + warm alabaster paper surfaces, `Fraunces` + `Plus Jakarta Sans` typography pairing, `tabular-nums` numeric alignment, vector Lucide `ProfessionIcon` system (no emoji icons), desktop top bar + mobile bottom tab navigation, and an editorial 3-column footer.
+- **Language-First Onboarding & Conversational Profile Creation**:
+  - `src/components/voice/VoiceOnboarding.tsx`, `src/engine/onboarding.ts`, `src/pages/HomePage.tsx`: When a first-time visitor has no saved profile, `/` opens with a VoiceHire-styled language selection screen (English, Telugu, Hindi, Tamil, Kannada + expandable 12 Indian languages, voice command selection, and confirmation) followed by step-by-step conversational profile creation (role choice, Worker 7-step flow, Customer 4-step flow, spoken question prompts, editable voice/text answers, inline profile review/editing, `localStorage` persistence, and automatic redirect to `/find-work` or `/hire`).
+- **Fast Tap-to-Talk Conversational Form Filling**:
+  - `src/hooks/useVoice.ts` (`mode: 'tap_to_talk'`): Single-utterance speech recognition (`continuous: false`, `interimResults: true`) with immediate `onFinalUtterance` execution, automatic TTS interruption before mic start, single-fire session guard, and calm fallback when cloud speech recognition is unreachable.
+  - `src/engine/fastFormExtractor.ts` & `src/components/voice/TapToTalkControl.tsx`: Central multi-field extraction engine + reusable one-button Tap-to-Talk control (`Ready`, `Listening`, `Processing`, `Speaking`, `Confirmation Required`, `Error`) integrated into `VoiceOnboarding.tsx`, `PostJobPage.tsx`, and `FindWorkPage.tsx`. Skips already-filled fields, handles active-question context (e.g., bare budget numbers), supports voice commands (`"Change location to Tirupati"`, `"Go back"`, `"Repeat"`, `"Skip"`, `"Submit"`), and enforces explicit confirmation before publishing/submitting.
+- **Conversational Voice & Speech Architecture**:
+  - `src/engine/speechEngine.ts` & `src/engine/tts.ts`: Modular `SpeechEngine` abstraction (`BrowserSpeechEngine` default with zero API keys, extensible for a future neural voice provider), natural feminine & Indian English voice ranking (`scoreVoiceNaturalness`), conversational rhythm (`rate: 0.98`, `pitch: 1.03`), sentence-boundary chunking (`splitIntoSpeechChunks`), and `localStorage` voice preference persistence.
+  - `src/engine/conversationalFormatter.ts`: Dedicated conversational speech formatter converting job search results, salary/payment types, distance, job details, application confirmations, and job-publish summaries into warm, short spoken sentences without inventing facts.
+  - `src/components/voice/LanguageSwitcher.tsx`, `src/pages/FindWorkPage.tsx`, `src/pages/PostJobPage.tsx`: Added live device voice selector + **Preview Voice** control in Language Settings, **Listen / Stop** controls on job cards and job details modal, and conversational spoken feedback across job search, application, and posting.
 - **Indian Multilingual Localization & Voice Language Switching**:
   - `src/i18n/languages.ts`, `src/i18n/LanguageContext.tsx`, `src/i18n/translations/*`: Extensible localization architecture supporting **12 Indian languages** (Telugu, Hindi, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu with RTL layout) plus English fallback, persisted in `localStorage`.
   - `src/engine/languageCommands.ts` & `src/components/voice/LanguageSwitcher.tsx`: Voice-controlled language selection (`"Switch to Telugu"`, `"हिंदी में बोलो"`, `"தமிழில் பேசுங்கள்"`, etc.) with ambiguity rejection, dedicated `/language` screen (`LanguageSelectionPage.tsx`), and global switcher accessible from the header and dashboards.
@@ -24,9 +33,10 @@
 - **Vercel Deployment & Resilience**: Configured `vercel.json` (SPA rewrites for deep links, `Permissions-Policy: microphone=(self)`, immutable `/assets/*` caching), added route-level `React.lazy` + `Suspense` code splitting, `ErrorBoundary`, offline indicator (`OfflineNotice`), hardened `.gitignore`, updated `README.md`, and created `DEPLOYMENT_REPORT.md`.
 
 ## Testing Results
-- `node --test tests/engines.test.ts tests/i18n.test.ts`: **Passed** (8/8 unit tests covering matching, booking state machine, GenUI planner, cautious speech parsing, 12 Indian language locales, Urdu RTL, and voice language command recognition).
-- `npm run build` (`tsc -b && vite build`): **Passed** (0 TypeScript errors, production bundle generated in `dist/`).
-- `npm run lint` (`oxlint`): **Passed** (0 warnings, 0 errors).
+- `node --test tests/engines.test.ts tests/i18n.test.ts tests/speech.test.ts`: **Passed** (13/13 unit tests covering matching, booking state machine, GenUI planner, cautious speech parsing, conversational onboarding parsers, conversational speech formatting, feminine/Indian-English voice ranking, sentence chunking, fast multi-field form extraction, form commands, 12 Indian language locales, Urdu RTL, and voice language command recognition).
+- `npm run build` (`tsc -b && vite build`): **Passed** (0 TypeScript errors, production bundle generated in `dist/` in 863ms).
+- `npm run lint` (`oxlint`): **Passed** (0 warnings, 0 errors across 57 files).
+- **Browser E2E Verification (`http://127.0.0.1:4173`)**: Verified fresh first-visit language-first screen, Telugu localization switch, 7-step worker onboarding flow, inline review editing, `localStorage` save + redirect to `/find-work`, and mobile (`390x844`) responsive layout with `0` console errors and `0` failed requests.
 - **Docker**: `Dockerfile` and `docker-compose.yml` created; `docker compose up --build` could not be executed in this environment because Docker CLI is not installed.
 
 ## Known Bugs & Limitations

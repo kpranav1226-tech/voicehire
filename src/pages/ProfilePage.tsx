@@ -227,8 +227,9 @@ function WorkerRegistration({
 
   function validate(): boolean {
     const e: Record<string, string> = {};
+    const phoneDigits = form.phone.replace(/\D/g, '');
     if (!form.name.trim()) e.name = 'Name is required';
-    if (!form.phone.trim()) e.phone = 'Phone number is required';
+    if (phoneDigits.length < 10) e.phone = 'Enter a valid 10-digit phone number';
     if (!form.profession) e.profession = 'Select a trade';
     if (!form.skills.trim()) e.skills = 'Enter at least one skill';
     if (form.yearsExperience === '' || Number(form.yearsExperience) < 0) e.yearsExperience = 'Enter valid experience';

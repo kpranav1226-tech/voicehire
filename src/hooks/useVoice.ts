@@ -7,6 +7,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import type { Language } from '../types/index.ts';
 import { getSpeechLocaleForLanguage } from '../i18n/languages.ts';
+import { stopSpeaking } from '../engine/tts.ts';
 
 interface SpeechRecognitionEvent extends Event {
   results: SpeechRecognitionResultList;
@@ -57,6 +58,12 @@ export const SPEECH_LANG_CODES: Record<Language, string> = {
   english: 'en-IN',
 };
 
+export interface UseVoiceOptions {
+  /** 'tap_to_talk' uses single-utterance mode and fires onFinalUtterance immediately on completion */
+  mode?: 'continuous' | 'tap_to_talk';
+  onFinalUtterance?: (transcript: string) => void;
+}
+
 export interface UseVoiceResult {
   isSupported: boolean;
   status: VoiceStatus;
@@ -64,13 +71,15 @@ export interface UseVoiceResult {
   interimTranscript: string;
   error: string | null;
   permissionDenied: boolean;
+  speechServiceUnavailable: boolean;
   startListening: (lang?: Language | string) => void;
   stopListening: () => void;
   resetTranscript: () => void;
   setTranscript: (text: string) => void;
 }
 
-export function useVoice(): UseVoiceResult {
+export function useVoice(options: UseVoiceOptions = {}): UseVoiceResult {
+  const { mode = 'continuous', onFinalUtterance } = options;
   const SpeechRecognition = getSpeechRecognition();
   const isSupported = SpeechRecognition !== null;
 
@@ -81,13 +90,22 @@ export function useVoice(): UseVoiceResult {
   const [interimTranscript, setInterimTranscript] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [speechServiceUnavailable, setSpeechServiceUnavailable] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   // Preserves text accumulated prior to the current startListening() call
   const baseTranscriptRef = useRef('');
+  const transcriptRef = useRef('');
+  const interimRef = useRef('');
+  const submittedSessionRef = useRef(false);
+  const onFinalRef = useRef(onFinalUtterance);
+  useEffect(() => {
+    onFinalRef.current = onFinalUtterance;
+  }, [onFinalUtterance]);
 
   const setTranscript = useCallback((text: string) => {
     baseTranscriptRef.current = text;
+    transcriptRef.current = text;
     setTranscriptState(text);
   }, []);
 
@@ -117,12 +135,23 @@ export function useVoice(): UseVoiceResult {
         recognitionRef.current = null;
       }
 
-      baseTranscriptRef.current = transcript.trim();
+      // Ensure active TTS stops before mic starts so voice output doesn't leak into recognition
+      stopSpeaking();
+
+      baseTranscriptRef.current = mode === 'tap_to_talk' ? '' : transcriptRef.current.trim();
+      if (mode === 'tap_to_talk') {
+        transcriptRef.current = '';
+        interimRef.current = '';
+        setTranscriptState('');
+        setInterimTranscript('');
+      }
+      submittedSessionRef.current = false;
       setError(null);
       setPermissionDenied(false);
+      setSpeechServiceUnavailable(false);
 
       const recognition = new SpeechRecognition();
-      recognition.continuous = true;
+      recognition.continuous = mode !== 'tap_to_talk';
       recognition.interimResults = true;
       recognition.lang = getSpeechLocaleForLanguage(lang as Language);
 
@@ -150,8 +179,16 @@ export function useVoice(): UseVoiceResult {
           .join(' ')
           .trim();
 
+        transcriptRef.current = combinedFinal;
+        interimRef.current = sessionInterim;
         setTranscriptState(combinedFinal);
         setInterimTranscript(sessionInterim);
+
+        // In tap-to-talk mode, process finalized utterance immediately without waiting
+        if (mode === 'tap_to_talk' && sessionFinal && !submittedSessionRef.current && onFinalRef.current) {
+          submittedSessionRef.current = true;
+          onFinalRef.current(combinedFinal);
+        }
       };
 
       recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
@@ -168,7 +205,8 @@ export function useVoice(): UseVoiceResult {
         } else if (event.error === 'language-not-supported') {
           setError('Selected language is not supported by this browser speech service. Try English or type below.');
         } else if (event.error === 'network') {
-          setError('Speech service network error. Check connectivity or use typed input.');
+          setSpeechServiceUnavailable(true);
+          setError('Voice recognition service is unavailable in this browser. Type your answer below, or open VoiceHire in Google Chrome over HTTPS for live mic.');
         } else {
           setError(`Speech recognition stopped (${event.error}). Please retry or type instead.`);
         }
@@ -178,8 +216,20 @@ export function useVoice(): UseVoiceResult {
 
       recognition.onend = () => {
         recognitionRef.current = null;
+        const fallbackUtterance = (transcriptRef.current || interimRef.current).trim();
+        interimRef.current = '';
         setInterimTranscript('');
         setStatus((prev) => (prev === 'error' ? 'error' : 'idle'));
+
+        if (
+          mode === 'tap_to_talk' &&
+          fallbackUtterance &&
+          !submittedSessionRef.current &&
+          onFinalRef.current
+        ) {
+          submittedSessionRef.current = true;
+          onFinalRef.current(fallbackUtterance);
+        }
       };
 
       recognitionRef.current = recognition;
@@ -192,7 +242,7 @@ export function useVoice(): UseVoiceResult {
         setStatus('error');
       }
     },
-    [SpeechRecognition, transcript]
+    [SpeechRecognition, mode]
   );
 
   const resetTranscript = useCallback(() => {
@@ -201,10 +251,12 @@ export function useVoice(): UseVoiceResult {
       recognitionRef.current = null;
     }
     baseTranscriptRef.current = '';
+    transcriptRef.current = '';
     setTranscriptState('');
     setInterimTranscript('');
     setError(null);
     setPermissionDenied(false);
+    setSpeechServiceUnavailable(false);
     setStatus(isSupported ? 'idle' : 'unsupported');
   }, [isSupported]);
 
@@ -223,6 +275,7 @@ export function useVoice(): UseVoiceResult {
     interimTranscript,
     error,
     permissionDenied,
+    speechServiceUnavailable,
     startListening,
     stopListening,
     resetTranscript,

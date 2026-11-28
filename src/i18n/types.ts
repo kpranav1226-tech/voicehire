@@ -153,6 +153,35 @@ export interface TranslationDictionary {
   'voice.unsupported': string;
   'voice.langUnsupported': string;
 
+  // First-Visit Voice Onboarding
+  'onboard.welcomeTitle': string;
+  'onboard.welcomeSubtitle': string;
+  'onboard.voiceAskLang': string;
+  'onboard.detectedLangPrompt': string;
+  'onboard.moreLanguages': string;
+  'onboard.skipToHome': string;
+  'onboard.stepProgress': string;
+  'onboard.speakAnswer': string;
+  'onboard.typeAnswer': string;
+  'onboard.nextStep': string;
+  'onboard.roleQuestion': string;
+  'onboard.roleWorker': string;
+  'onboard.roleWorkerDesc': string;
+  'onboard.roleCustomer': string;
+  'onboard.roleCustomerDesc': string;
+  'onboard.askName': string;
+  'onboard.askPhone': string;
+  'onboard.askTrade': string;
+  'onboard.askLocality': string;
+  'onboard.askExperience': string;
+  'onboard.askWage': string;
+  'onboard.askAvailability': string;
+  'onboard.askCustomerNote': string;
+  'onboard.reviewTitle': string;
+  'onboard.reviewSubtitle': string;
+  'onboard.confirmAndSave': string;
+  'onboard.skipOptional': string;
+
   // Common
   'common.back': string;
   'common.cancel': string;

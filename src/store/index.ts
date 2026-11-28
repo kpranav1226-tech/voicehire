@@ -11,6 +11,7 @@ const STORAGE_KEYS = {
   bookings: 'voicehire_bookings',
   customers: 'voicehire_customers',
   currentUser: 'voicehire_current_user',
+  onboardingSkipped: 'voicehire_onboarding_skipped',
 } as const;
 
 function loadFromStorage<T>(key: string, fallback: T[]): T[] {
@@ -188,6 +189,26 @@ export function setCurrentUser(user: CurrentUser | null): void {
     localStorage.setItem(STORAGE_KEYS.currentUser, JSON.stringify(user));
   } else {
     localStorage.removeItem(STORAGE_KEYS.currentUser);
+  }
+}
+
+export function isOnboardingSkipped(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.onboardingSkipped) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setOnboardingSkipped(skipped: boolean): void {
+  try {
+    if (skipped) {
+      localStorage.setItem(STORAGE_KEYS.onboardingSkipped, 'true');
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.onboardingSkipped);
+    }
+  } catch {
+    // ignore
   }
 }
 

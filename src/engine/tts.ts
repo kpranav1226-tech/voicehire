@@ -1,11 +1,16 @@
 // ============================================================
-// VoiceHire — Optional Browser Text-to-Speech (TTS) Service
-// Checks actual installed browser voices before claiming native
-// voice output; never blocks core UI functionality.
+// VoiceHire — Browser Text-to-Speech (TTS) Facade
+// Delegates cleanly to browserSpeechEngine with natural feminine
+// voice ranking and sentence-chunked conversational rhythm.
 // ============================================================
 
 import type { Language } from '../types/index.ts';
 import { getSpeechLocaleForLanguage } from '../i18n/languages.ts';
+import {
+  browserSpeechEngine,
+  type RankedVoice,
+  type SpeechOptions,
+} from './speechEngine.ts';
 
 export interface TtsAvailability {
   supported: boolean;
@@ -15,21 +20,15 @@ export interface TtsAvailability {
 }
 
 export function isTtsSupported(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+  return browserSpeechEngine.isSupported();
+}
+
+export function listVoicesForLanguage(lang: Language): RankedVoice[] {
+  return browserSpeechEngine.getAvailableVoices(lang);
 }
 
 export function findVoiceForLanguage(lang: Language): SpeechSynthesisVoice | null {
-  if (!isTtsSupported()) return null;
-  const targetLocale = getSpeechLocaleForLanguage(lang).toLowerCase();
-  const shortCode = targetLocale.split('-')[0];
-  const voices = window.speechSynthesis.getVoices();
-
-  // Exact locale match first (e.g. te-IN), then language prefix (e.g. te)
-  return (
-    voices.find((v) => v.lang.toLowerCase() === targetLocale) ??
-    voices.find((v) => v.lang.toLowerCase().startsWith(`${shortCode}-`) || v.lang.toLowerCase() === shortCode) ??
-    null
-  );
+  return browserSpeechEngine.selectBestVoice(lang);
 }
 
 export function getTtsAvailability(lang: Language): TtsAvailability {
@@ -47,37 +46,25 @@ export function getTtsAvailability(lang: Language): TtsAvailability {
 }
 
 export function stopSpeaking(): void {
-  if (isTtsSupported()) {
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // ignore
-    }
-  }
+  browserSpeechEngine.stop();
+}
+
+export function isAssistantSpeaking(): boolean {
+  return browserSpeechEngine.isSpeaking();
 }
 
 /**
- * Speaks a short confirmation strictly when browser TTS is supported
- * AND a matching voice is actually installed for the target language.
- * Returns true if spoken, false otherwise.
+ * Speaks conversational text strictly when browser TTS is supported
+ * AND a matching voice is installed for the target language.
+ * Uses natural conversational rhythm and sentence chunking.
  */
-export function speakInLanguage(text: string, lang: Language): boolean {
-  if (!isTtsSupported() || !text.trim()) return false;
-  const voice = findVoiceForLanguage(lang);
-  if (!voice) {
-    // Do not fall back to reading Telugu/Hindi script with an English voice
-    return false;
-  }
-
-  try {
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    utterance.rate = 0.95;
-    window.speechSynthesis.speak(utterance);
-    return true;
-  } catch {
-    return false;
-  }
+export function speakInLanguage(
+  text: string,
+  lang: Language,
+  options?: Omit<SpeechOptions, 'lang'>
+): boolean {
+  return browserSpeechEngine.speak(text, {
+    lang,
+    ...options,
+  });
 }

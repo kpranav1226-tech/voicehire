@@ -37,6 +37,16 @@ import {
   parseWorkerProfileSpeech,
   parseSpokenNumber,
 } from '../src/engine/speechParser.ts';
+import {
+  parseOnboardingRole,
+  parseNameAnswer,
+  parsePhoneNumber,
+  parseExperienceYears,
+  parseExpectedWage,
+  parseTradeAndSkills,
+  parseAvailabilityChoice,
+  parseConfirmIntent,
+} from '../src/engine/onboarding.ts';
 
 test('matching engine ranks relevant available local workers highest and includes new workers fairly', () => {
   const electricalJob = DEMO_JOBS[0]; // Chittoor Town electrician job
@@ -183,4 +193,24 @@ test('cautious speechParser handles number words, uncertainty flags, and avoids 
   assert.equal(wp.yearsExperience, 8);
   assert.equal(wp.minimumWage, 700);
   assert.ok(wp.languages.includes('telugu'));
+});
+
+test('conversational onboarding parsers extract role, name, phone, trade, experience, wage, and availability', () => {
+  assert.equal(parseOnboardingRole('I am a painter looking for work'), 'worker');
+  assert.equal(parseOnboardingRole('I am hiring workers for my house'), 'customer');
+  assert.equal(parseOnboardingRole('hello'), null);
+
+  assert.equal(parseNameAnswer('My name is Ramesh Kumar.'), 'Ramesh Kumar');
+  assert.equal(parsePhoneNumber('+91 98765 43210'), '9876543210');
+  assert.equal(parseExperienceYears('eight years'), 8);
+  assert.equal(parseExperienceYears('fresher'), 0);
+  assert.equal(parseExpectedWage('eight hundred rupees'), 800);
+
+  const trade = parseTradeAndSkills('I am an electrician doing wiring and fan installation');
+  assert.equal(trade.profession, 'electrician');
+  assert.ok(trade.skills.length > 0);
+
+  assert.equal(parseAvailabilityChoice('Yes, I am available today'), 'available');
+  assert.equal(parseAvailabilityChoice('Currently busy'), 'busy');
+  assert.equal(parseConfirmIntent('Confirm and save'), 'confirm');
 });

@@ -3,7 +3,7 @@
 // ============================================================
 
 import { useState, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Mic, Search, Briefcase, ArrowRight,
   MapPin, ChevronRight, Globe
@@ -11,7 +11,14 @@ import {
 import { Button } from '../components/ui/Button';
 import { ProfessionIcon } from '../components/ui/ProfessionIcon';
 import { GenUIComposer } from '../components/voice/GenUIComposer';
-import { getWorkers, getOpenJobs } from '../store/index.ts';
+import { VoiceOnboarding } from '../components/voice/VoiceOnboarding';
+import {
+  getWorkers,
+  getOpenJobs,
+  getCurrentUser,
+  isOnboardingSkipped,
+  setOnboardingSkipped,
+} from '../store/index.ts';
 import { PROFESSION_LABELS } from '../types/index.ts';
 import type { Profession } from '../types/index.ts';
 import { useLanguage } from '../i18n/useLanguage.ts';
@@ -21,8 +28,14 @@ const PROFESSIONS = Object.keys(PROFESSION_LABELS) as Profession[];
 
 export function HomePage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [quickQuery, setQuickQuery] = useState('');
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => isOnboardingSkipped());
   const { language, setLanguage, openSwitcher, t, tProfession } = useLanguage();
+
+  const currentUser = getCurrentUser();
+  const forceSetup = searchParams.get('setup') === 'voice';
+  const showOnboarding = forceSetup || (!currentUser && !onboardingDismissed);
 
   const workers = useMemo(() => getWorkers(), []);
   const openJobs = useMemo(() => getOpenJobs(), []);
@@ -41,6 +54,20 @@ export function HomePage() {
     }
     return counts;
   }, [workers]);
+
+  if (showOnboarding) {
+    return (
+      <VoiceOnboarding
+        onSkipToMarketplace={() => {
+          setOnboardingSkipped(true);
+          setOnboardingDismissed(true);
+          if (forceSetup) {
+            setSearchParams({});
+          }
+        }}
+      />
+    );
+  }
 
   function handleQuickSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -87,6 +114,19 @@ export function HomePage() {
             <Mic size={13} aria-hidden="true" />
             <span>+6 / Voice Switch</span>
           </button>
+          {!currentUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setOnboardingSkipped(false);
+                setOnboardingDismissed(false);
+              }}
+              className="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-primary-700 text-white hover:bg-primary-800 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Mic size={13} aria-hidden="true" />
+              <span>Voice Setup</span>
+            </button>
+          )}
         </div>
       </section>
 

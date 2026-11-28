@@ -21,6 +21,16 @@ import {
 import { useLanguage } from '../../i18n/useLanguage.ts';
 import { useVoice } from '../../hooks/useVoice';
 import { parseLanguageCommand } from '../../engine/languageCommands.ts';
+import {
+  listVoicesForLanguage,
+  speakInLanguage,
+  stopSpeaking,
+} from '../../engine/tts.ts';
+import {
+  getPreferredVoiceURI,
+  setPreferredVoiceURI,
+} from '../../engine/speechEngine.ts';
+import { formatVoicePreviewSentence } from '../../engine/conversationalFormatter.ts';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
@@ -68,11 +78,16 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
   } = useVoice();
 
   const [manualCommand, setManualCommand] = useState('');
+  const [languageSearch, setLanguageSearch] = useState('');
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState<string>(() => getPreferredVoiceURI(language) ?? '');
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
   const [commandFeedback, setCommandFeedback] = useState<{
     type: 'success' | 'ambiguous' | 'error';
     message: string;
     candidates?: Language[];
   } | null>(null);
+
+  const availableVoices = listVoicesForLanguage(language);
 
   const isListening = status === 'listening';
 
@@ -152,15 +167,74 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
         </button>
       </div>
 
-      {/* Honest TTS availability indicator */}
-      <p className="text-xs text-ink-500 flex items-center gap-1.5">
-        <Volume2 size={14} className="shrink-0" aria-hidden="true" />
-        <span>
-          {ttsStatus.hasNativeVoice
-            ? `${t('lang.ttsAvailable')} (${ttsStatus.voiceName})`
-            : t('lang.ttsUnavailable')}
-        </span>
-      </p>
+      {/* Honest TTS availability indicator + Voice Preview & Selection */}
+      <div className="rounded-xl border border-surface-300 bg-white p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-ink-700 flex items-center gap-1.5">
+            <Volume2 size={14} className="shrink-0 text-primary-700" aria-hidden="true" />
+            <span>
+              {ttsStatus.hasNativeVoice
+                ? `${t('lang.ttsAvailable')} (${ttsStatus.voiceName})`
+                : t('lang.ttsUnavailable')}
+            </span>
+          </p>
+          {availableVoices.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant={isPreviewingVoice ? 'danger' : 'outline'}
+              onClick={() => {
+                if (isPreviewingVoice) {
+                  stopSpeaking();
+                  setIsPreviewingVoice(false);
+                } else {
+                  setIsPreviewingVoice(true);
+                  const started = speakInLanguage(
+                    formatVoicePreviewSentence(language),
+                    language,
+                    {
+                      voiceURI: selectedVoiceURI || undefined,
+                      onEnd: () => setIsPreviewingVoice(false),
+                    }
+                  );
+                  if (!started) setIsPreviewingVoice(false);
+                }
+              }}
+            >
+              {isPreviewingVoice ? (
+                <><Square size={12} fill="currentColor" className="mr-1.5" aria-hidden="true" />Stop Preview</>
+              ) : (
+                <><Volume2 size={13} className="mr-1.5" aria-hidden="true" />Preview Voice</>
+              )}
+            </Button>
+          )}
+        </div>
+
+        {availableVoices.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <label htmlFor="voice-select" className="text-xs font-medium text-ink-500 shrink-0">
+              Assistant Voice:
+            </label>
+            <select
+              id="voice-select"
+              value={selectedVoiceURI || availableVoices[0].voice.voiceURI}
+              onChange={(e) => {
+                const uri = e.target.value;
+                setSelectedVoiceURI(uri);
+                setPreferredVoiceURI(language, uri);
+              }}
+              className="flex-1 min-h-[38px] text-xs px-2.5 py-1.5 rounded-lg border border-surface-300 bg-surface-50 text-ink-900 cursor-pointer"
+            >
+              {availableVoices.map((item, idx) => (
+                <option key={item.voice.voiceURI} value={item.voice.voiceURI}>
+                  {idx === 0 ? '★ ' : ''}
+                  {item.voice.name} ({item.voice.lang}) — {item.reason}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
 
       {/* Voice Language Switch Box */}
       <div className="rounded-xl border border-surface-300 bg-surface-100 p-4 space-y-3">
@@ -262,12 +336,30 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
 
       {/* Large Native-Script Language Buttons */}
       <div className="space-y-2.5">
-        <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">
-          {t('lang.manualFallback')} (12 Indian Languages + English)
-        </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">
+            {t('lang.manualFallback')} (12 Indian Languages + English)
+          </p>
+          <input
+            type="search"
+            value={languageSearch}
+            onChange={(e) => setLanguageSearch(e.target.value)}
+            placeholder="Search language..."
+            aria-label="Search languages"
+            className="min-h-[36px] px-3 py-1 rounded-lg border border-surface-300 bg-white text-xs text-ink-900 focus:border-primary-600 focus:outline-none sm:w-48"
+          />
+        </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          {SUPPORTED_LANGUAGES.map((item) => {
+          {SUPPORTED_LANGUAGES.filter((item) => {
+            const q = languageSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              item.englishName.toLowerCase().includes(q) ||
+              item.nativeName.toLowerCase().includes(q) ||
+              item.id.toLowerCase().includes(q)
+            );
+          }).map((item) => {
             const isActive = item.id === language;
             return (
               <button

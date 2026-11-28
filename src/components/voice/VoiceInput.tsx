@@ -49,6 +49,7 @@ export function VoiceInput({
     interimTranscript,
     error,
     permissionDenied,
+    speechServiceUnavailable,
     startListening,
     stopListening,
     resetTranscript,
@@ -246,13 +247,20 @@ export function VoiceInput({
 
       {/* Permission / Recognition Errors */}
       {error && (
-        <div className="p-3.5 rounded-lg bg-accent-red-light border border-red-200 text-sm text-red-800 space-y-2.5" role="alert">
+        <div
+          className={`p-3.5 rounded-lg border text-sm space-y-2.5 ${
+            speechServiceUnavailable
+              ? 'bg-accent-amber-light border-amber-200 text-amber-900'
+              : 'bg-accent-red-light border-red-200 text-red-800'
+          }`}
+          role="alert"
+        >
           <div className="flex items-start gap-2.5">
             <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
             <p>{error}</p>
           </div>
           <div className="flex flex-wrap gap-2 pl-6">
-            {!permissionDenied && (
+            {!permissionDenied && !speechServiceUnavailable && (
               <Button size="sm" variant="outline" onClick={() => startListening(selectedLang)}>
                 <RefreshCw size={13} className="mr-1.5" aria-hidden="true" />
                 {t('voice.retry')}
