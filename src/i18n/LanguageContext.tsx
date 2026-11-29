@@ -59,7 +59,13 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       setVoicesTick((n) => n + 1);
     };
     window.speechSynthesis.addEventListener?.('voiceschanged', handleVoicesChanged);
+    const syncTimer = setTimeout(() => {
+      if (window.speechSynthesis.getVoices().length > 0) {
+        handleVoicesChanged();
+      }
+    }, 0);
     return () => {
+      clearTimeout(syncTimer);
       window.speechSynthesis.removeEventListener?.('voiceschanged', handleVoicesChanged);
     };
   }, []);

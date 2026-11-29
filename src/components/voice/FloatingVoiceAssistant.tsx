@@ -33,16 +33,18 @@ interface Position {
 
 function getDefaultPosition(): Position {
   if (typeof window === 'undefined') return { x: 24, y: 24 };
+  const bottomOffset = window.innerWidth < 768 ? 84 : 24;
   return {
     x: Math.max(16, window.innerWidth - BUTTON_SIZE - 20),
-    y: Math.max(80, window.innerHeight - BUTTON_SIZE - 84),
+    y: Math.max(80, window.innerHeight - BUTTON_SIZE - bottomOffset),
   };
 }
 
 function clampPosition(pos: Position): Position {
   if (typeof window === 'undefined') return pos;
   const maxX = Math.max(12, window.innerWidth - BUTTON_SIZE - 12);
-  const maxY = Math.max(76, window.innerHeight - BUTTON_SIZE - 76);
+  const bottomMargin = window.innerWidth < 768 ? 76 : 20;
+  const maxY = Math.max(76, window.innerHeight - BUTTON_SIZE - bottomMargin);
   return {
     x: Math.min(Math.max(12, pos.x), maxX),
     y: Math.min(Math.max(72, pos.y), maxY),
