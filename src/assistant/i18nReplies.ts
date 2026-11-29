@@ -350,6 +350,7 @@ export function getAssistantPhrase(lang: Language, key: AssistantPhraseKey): str
 }
 
 const EXACT_ENGLISH_TO_KEY: Array<[RegExp, AssistantPhraseKey]> = [
+  [/^Hi[!,].*VoiceHire assistant/i, 'welcome'],
   [/^I didn't hear anything/i, 'didNotHear'],
   [/^Okay, cancelled\.?$/i, 'cancelled'],
   [/^Workflow cancelled\.?$/i, 'workflowCancelled'],

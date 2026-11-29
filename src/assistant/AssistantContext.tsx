@@ -109,6 +109,20 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     isOpenRef.current = isOpen;
   }, [isOpen]);
 
+  // Reset greeting flag when language changes while closed so assistant speaks in the new language
+  useEffect(() => {
+    if (!isOpenRef.current) {
+      hasGreetedRef.current = false;
+    }
+  }, [language]);
+
+  // Reset greeting flag when language changes while closed so assistant speaks in the new language
+  useEffect(() => {
+    if (!isOpenRef.current) {
+      hasGreetedRef.current = false;
+    }
+  }, [language]);
+
   const {
     isSupported: speechSupported,
     status: voiceStatus,
@@ -571,7 +585,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
           case 'switch_language':
             setLanguage(act.language, true);
-            appendMessage('assistant', plan.replyText);
+            appendMessage('assistant', getAssistantPhrase(act.language, 'welcome'));
             break;
 
           case 'search_jobs': {
@@ -873,6 +887,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       : getBookingsForCustomer(currentUser.id)
     : getBookings();
 
+  const localizedMessages = messages.map((m) =>
+    m.id === 'welcome' ? { ...m, text: getAssistantPhrase(language, 'welcome') } : m
+  );
+
   return (
     <AssistantContext.Provider
       value={{
@@ -881,9 +899,11 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           setIsOpen(true);
           if (!hasGreetedRef.current) {
             hasGreetedRef.current = true;
+            const welcomeText = getAssistantPhrase(language, 'welcome');
+            lastSpokenRef.current = welcomeText;
             if (ttsEnabled) {
               setIsSpeaking(true);
-              const started = speakInLanguage(messages[0].text, language, {
+              const started = speakInLanguage(welcomeText, language, {
                 onEnd: () => {
                   setIsSpeaking(false);
                   if (autoListen && isOpenRef.current && speechSupported && !speechServiceUnavailable && !permissionDenied) {
@@ -906,7 +926,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           setIsOpen(false);
         },
         state: derivedState,
-        messages,
+        messages: localizedMessages,
         transcript,
         interimTranscript,
         error: voiceError,
