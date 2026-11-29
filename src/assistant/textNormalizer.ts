@@ -32,9 +32,18 @@ const ASR_SYNONYM_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\belectrican\b/gi, 'electrician'],
   [/\bplummer\b/gi, 'plumber'],
   [/\bcarpentar\b/gi, 'carpenter'],
+  [/\bpanter\b/gi, 'painter'],
+  [/\bmechanik\b/gi, 'mechanic'],
+  [/\btechnisian\b/gi, 'technician'],
   [/\bchittor\b|\bchitur\b/gi, 'Chittoor'],
   [/\btirupathi\b/gi, 'Tirupati'],
   [/\bmadanapalle\b|\bmadanapalli\b/gi, 'Madanapalle'],
+  [/\bhydrabad\b/gi, 'Hyderabad'],
+  [/\bbengalore\b|\bbanglore\b/gi, 'Bengaluru'],
+  [/\bchenai\b/gi, 'Chennai'],
+  [/\bmombai\b/gi, 'Mumbai'],
+  [/\bvishakapatnam\b|\bvizag\b/gi, 'Visakhapatnam'],
+  [/\bvijaywada\b/gi, 'Vijayawada'],
   [/\b(?:rs\.?|inr)\b/gi, 'rupees'],
 ];
 
@@ -64,11 +73,11 @@ export function resolveRelativeDateISO(text: string, referenceDate = new Date())
     base.setDate(base.getDate() + 2);
     return formatISO(base);
   }
-  if (/\btomorrow\b|రేపు|कल|நாளை/i.test(lower)) {
+  if (/\btomorrow\b|\b(?:repu|kal|naalai)\b|రేపు|कल|நாளை|ನಾಳೆ|നാളെ|কাল|उद्या|આવતીકાલે|ਕੱਲ੍ਹ|ଆସନ୍ତାକାଲି|کل/i.test(lower)) {
     base.setDate(base.getDate() + 1);
     return formatISO(base);
   }
-  if (/\btoday\b|ఈరోజు|आज|இன்று/i.test(lower)) {
+  if (/\btoday\b|\b(?:eeroju|eroju|aaj|innaiku|ivattu)\b|ఈరోజు|आज|இன்று|ಇಂದು|ഇന്ന്|আজ|आज|આજે|ਅੱਜ|ଆଜି|آج/i.test(lower)) {
     return formatISO(base);
   }
   return undefined;

@@ -56,40 +56,40 @@ export function classifyConversationalQuestion(rawText: string): ClassifiedQuest
 
   // 1. Workplace Location Questions ("Where am I supposed to go?", "Where is my work?")
   if (
-    /\b(where am i supposed to go|where is my work|where is the work|where should i go|read (?:the )?work address|workplace location|workplace map|open (?:the )?location in maps)\b/i.test(
+    /\b(where am i supposed to go|where is my work|where is the work|where should i go|read (?:the )?work address|workplace location|workplace map|open (?:the )?location in maps|nenu ekkadiki vellali|pani ekkada|mujhe kahan jaana hai|kaam kahan hai|naan enga poganum)\b/i.test(
       lower
     ) ||
-    /(?:నేను ఎక్కడికి వెళ్ళాలి|పని ఎక్కడ ఉంది|मुझे कहाँ जाना है|काम कहाँ है)/.test(text)
+    /(?:నేను ఎక్కడికి వెళ్ళాలి|పని ఎక్కడ ఉంది|मुझे कहाँ जाना है|काम कहाँ है|எங்கே போக வேண்டும்|ನಾನು ಎಲ್ಲಿಗೆ ಹೋಗಬೇಕು|എവിടെ പോകണം|কোথায় যেতে হবে|कुठे जायचे|ક્યાં જવાનું છે|ਮੈਂ ਕਿੱਥੇ ਜਾਣਾ|କେଉଁଠି ଯିବି|ক'লৈ যাব|مجھے کہاں جانا ہے)/.test(text)
   ) {
     return { category: 'GET_WORK_LOCATION', confidence: 0.95 };
   }
 
   // 2. Profile Views / Untracked Metrics
   if (
-    /\b(how many (?:people )?viewed|profile views|getting more views|who viewed my profile|search appearances|how many people contacted)\b/i.test(
+    /\b(how many (?:people )?viewed|profile views|getting more views|who viewed my profile|search appearances|how many people contacted|entha mandhi chusaru|kitne logon ne dekha)\b/i.test(
       lower
     ) ||
-    /(?:ఎంతమంది చూశారు|ప్రొఫైల్ వ్యూస్|कितने लोगों ने देखा)/.test(text)
+    /(?:ఎంతమంది చూశారు|ప్రొఫైల్ వ్యూస్|कितने लोगों ने देखा|எத்தனை பேர் பார்த்தார்கள்|ಎಷ್ಟು ಜನ ನೋಡಿದ್ದಾರೆ)/.test(text)
   ) {
     return { category: 'GET_PROFILE_VIEWS', confidence: 0.95 };
   }
 
   // 3. Rating & Stars ("How many stars do I have?", "Show my rating", "What do people think about my work?")
   if (
-    /\b(how many stars|my rating|average rating|show my rating|show my reviews|what do people think about my work|my reviews)\b/i.test(
+    /\b(how many stars|my rating|average rating|show my rating|show my reviews|what do people think about my work|my reviews|naa rating|mera rating|kitne star|en rating)\b/i.test(
       lower
     ) ||
-    /(?:నా రేటింగ్|నక్షత్రాలు|రివ్యూలు|मेरी रेटिंग|कितने स्टार)/.test(text)
+    /(?:నా రేటింగ్|నక్షత్రాలు|రివ్యూలు|मेरी रेटिंग|कितने स्टार|என் மதிப்பீடு|ನನ್ನ ರೇಟಿಂಗ್|എന്റെ റേറ്റിംഗ്|আমার রেটিং|माझी रेटिंग|મારું રેટિંગ|ਮੇਰੀ ਰੇਟਿੰਗ|ମୋର ରେଟିଂ|মোৰ ৰেটিং|میری ریٹنگ)/.test(text)
   ) {
     return { category: 'GET_RATING', confidence: 0.94 };
   }
 
   // 4. Application Count ("How many jobs did I apply to?", "How many applications were accepted?")
   if (
-    /\b(how many jobs (?:did i|have i) appl|how many applications|applications were accepted|my application count|did i apply)\b/i.test(
+    /\b(how many jobs (?:did i|have i) appl|how many applications|applications were accepted|my application count|did i apply|naa bookings enni|meri kitni bookings|enni panulu)\b/i.test(
       lower
     ) ||
-    /(?:ఎన్ని ఉద్యోగాలకు దరఖాస్తు|దరఖాస్తులు|कितने कामों के लिए आवेदन)/.test(text)
+    /(?:ఎన్ని ఉద్యోగాలకు దరఖాస్తు|దరఖాస్తులు|कितने कामों के लिए आवेदन|எத்தனை வேலைகள்|ಎಷ್ಟು ಅರ್ಜಿಗಳು|എത്ര അപേക്ഷകൾ|কতগুলো আবেদন|किती अर्ज|કેટલી અરજી|ਕਿੰਨੀਆਂ ਅਰਜ਼ੀਆਂ|କେତେଟି ଆବେଦନ|میری کتنی درخواستیں)/.test(text)
   ) {
     return { category: 'GET_APPLICATION_COUNT', confidence: 0.94 };
   }
@@ -97,25 +97,25 @@ export function classifyConversationalQuestion(rawText: string): ClassifiedQuest
   // 5. Skill Performance ("Which skill is performing better?", "Which skills are most useful?")
   if (
     /\b(which skills? (?:is|are) (?:performing|most useful|in demand|best)|best skill)\b/i.test(lower) ||
-    /(?:ఏ నైపుణ్యం|कौन सा कौशल)/.test(text)
+    /(?:ఏ నైపుణ్యం|कौन सा कौशल|எந்த திறன்|ಯಾವ ಕೌಶಲ್ಯ)/.test(text)
   ) {
     return { category: 'GET_SKILL_PERFORMANCE', confidence: 0.9 };
   }
 
   // 6. Improvement Tips ("How can I improve?", "What should I improve?")
   if (
-    /\b(how can i improve|what should i improve|improve my profile)\b/i.test(lower) ||
-    /(?:ప్రొఫైల్ మెరుగుపరచ|प्रोफ़ाइल कैसे सुधारें)/.test(text)
+    /\b(how can i improve|what should i improve|improve my profile|profile ela improve|profile kaise sudhare)\b/i.test(lower) ||
+    /(?:ప్రొఫైల్ మెరుగుపరచ|प्रोफ़ाइल कैसे सुधारें|சுயவிவரத்தை மேம்படுத்த|ಪ್ರೊಫೈಲ್ ಸುಧಾರಿಸ)/.test(text)
   ) {
     return { category: 'GET_IMPROVEMENT_TIPS', confidence: 0.94 };
   }
 
   // 7. Overall Profile Analytics ("How is my profile doing?", "Show my analytics", "Show my performance")
   if (
-    /\b(how is my profile doing|how is my profile performing|show my analytics|my analytics|show my performance|recent performance|am i getting (?:more )?(?:jobs|good responses))\b/i.test(
+    /\b(how is my profile doing|how is my profile performing|show my analytics|my analytics|show my performance|recent performance|am i getting (?:more )?(?:jobs|good responses)|naa profile ela undi|meri profile kaisi hai|en profile epdi irukku)\b/i.test(
       lower
     ) ||
-    /(?:నా ప్రొఫైల్ ఎలా ఉంది|అనలిటిక్స్|मेरी प्रोफ़ाइल कैसी चल रही है)/.test(text)
+    /(?:నా ప్రొఫైల్ ఎలా ఉంది|అనలిటిక్స్|मेरी प्रोफ़ाइल कैसी चल रही है|என் சுயவிவரம் எப்படி|ನನ್ನ ಪ್ರೊಫೈಲ್ ಹೇಗಿದೆ|എന്റെ പ്രൊഫൈൽ എങ്ങനെയുണ്ട്|আমার প্রোফাইল কেমন|माझी प्रोफाइल कशी आहे|મારી પ્રોફાઇલ કેવી છે|ਮੇਰੀ ਪ੍ਰੋਫਾਈਲ ਕਿਵੇਂ ਹੈ|میرا پروفائل کیسا ہے)/.test(text)
   ) {
     return { category: 'GET_ANALYTICS_SUMMARY', confidence: 0.93 };
   }

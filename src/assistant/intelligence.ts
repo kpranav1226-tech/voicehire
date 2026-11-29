@@ -519,10 +519,15 @@ export function planAssistantResponse(
     return { replyText: '', action: { type: 'read_work_location' } };
   }
 
+  const isCodeSwitchedOrNative =
+    /\b(?:kavali|kaavali|chahiye|venum|beku|dikhao|chupinchu|kaattu|torisi|hava|chai|joie|chahida|kaam|pani|velai|kelasa)\b/i.test(lower) ||
+    /[\u0600-\u0DFF]/.test(text);
+
   if (
-    reg.intent === 'FIND_WORKERS_BY_LANGUAGE' ||
-    reg.intent === 'FIND_WORKERS_BY_RATING' ||
-    reg.intent === 'FIND_WORKERS_BY_PRICE'
+    (reg.intent === 'FIND_WORKERS_BY_LANGUAGE' ||
+      reg.intent === 'FIND_WORKERS_BY_RATING' ||
+      reg.intent === 'FIND_WORKERS_BY_PRICE' ||
+      (isCodeSwitchedOrNative && reg.intent === 'FIND_WORKERS' && !/\bjobs?\b/i.test(lower)))
   ) {
     return {
       replyText: '',
@@ -543,7 +548,11 @@ export function planAssistantResponse(
     };
   }
 
-  if (reg.intent === 'FIND_JOBS_BY_BUDGET' || reg.intent === 'FIND_JOBS_BY_DATE') {
+  if (
+    reg.intent === 'FIND_JOBS_BY_BUDGET' ||
+    reg.intent === 'FIND_JOBS_BY_DATE' ||
+    (isCodeSwitchedOrNative && reg.intent === 'FIND_JOBS' && !/\bcompleted\b/i.test(lower))
+  ) {
     return {
       replyText: '',
       action: {

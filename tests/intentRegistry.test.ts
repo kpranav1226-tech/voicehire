@@ -174,3 +174,56 @@ test('End-to-end intelligence pipeline handles new intents, permissions, confirm
   const guestRating = planAssistantResponse('What is my rating?', makeContext({ currentUser: null }));
   assert.ok(guestRating.replyText.includes('not signed in'));
 });
+
+test('Everyday multilingual and Romanized regional questions resolve accurately', () => {
+  const teCtx = makeContext({ currentLanguage: 'telugu' });
+  const hiCtx = makeContext({ currentLanguage: 'hindi' });
+  const taCtx = makeContext({ currentLanguage: 'tamil' });
+  const knCtx = makeContext({ currentLanguage: 'kannada' });
+
+  // Tenglish / Telugu
+  const qTe1 = planAssistantResponse('naku electrician kavali Hyderabad lo', teCtx);
+  assert.equal(qTe1.action.type, 'search_workers');
+  if (qTe1.action.type === 'search_workers') {
+    assert.equal(qTe1.action.profession, 'electrician');
+    assert.equal(qTe1.action.city, 'Hyderabad');
+  }
+  const qTe2 = planAssistantResponse('nenu ekkadiki vellali?', teCtx);
+  assert.equal(qTe2.action.type, 'read_work_location');
+
+  // Hinglish / Hindi
+  const qHi1 = planAssistantResponse('mujhe plumber chahiye Delhi mein', hiCtx);
+  assert.equal(qHi1.action.type, 'search_workers');
+  if (qHi1.action.type === 'search_workers') {
+    assert.equal(qHi1.action.profession, 'plumber');
+    assert.equal(qHi1.action.city, 'Delhi');
+  }
+  const qHi2 = planAssistantResponse('mera rating kya hai?', hiCtx);
+  assert.ok(/[\u0900-\u097F]/.test(qHi2.replyText));
+
+  // Tanglish / Tamil
+  const qTa1 = planAssistantResponse('enakku carpenter venum Chennai la', taCtx);
+  assert.equal(qTa1.action.type, 'search_workers');
+  if (qTa1.action.type === 'search_workers') {
+    assert.equal(qTa1.action.profession, 'carpenter');
+    assert.equal(qTa1.action.city, 'Chennai');
+  }
+  const qTa2 = planAssistantResponse('என் மதிப்பீடு என்ன?', taCtx);
+  assert.ok(/[\u0B80-\u0BFF]/.test(qTa2.replyText));
+
+  // Kanglish / Kannada
+  const qKn1 = planAssistantResponse('nanage painter beku Bengaluru nalli', knCtx);
+  assert.equal(qKn1.action.type, 'search_workers');
+  if (qKn1.action.type === 'search_workers') {
+    assert.equal(qKn1.action.profession, 'painter');
+    assert.equal(qKn1.action.city, 'Bengaluru');
+  }
+  const qKn2 = planAssistantResponse('ನನ್ನ ರೇಟಿಂಗ್ ಎಷ್ಟು?', knCtx);
+  assert.ok(/[\u0C80-\u0CFF]/.test(qKn2.replyText));
+
+  // Worker job search in Hinglish / Tenglish
+  const qJobHi = planAssistantResponse('aaj kaam hai kya?', hiCtx);
+  assert.equal(qJobHi.action.type, 'search_jobs');
+  const qJobTe = planAssistantResponse('eeroju pani unda?', teCtx);
+  assert.equal(qJobTe.action.type, 'search_jobs');
+});
