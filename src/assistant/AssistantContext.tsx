@@ -37,12 +37,22 @@ import {
   type UserLocationState,
 } from '../engine/location.ts';
 import {
+  formatRupeesSpoken,
   formatJobApplicationConfirmed,
   formatJobCardSpoken,
   formatJobDetailsSpoken,
   formatJobSearchSummarySpeech,
   formatSalarySpoken,
 } from '../engine/conversationalFormatter.ts';
+import { matchWorkersToJob } from '../engine/matching.ts';
+import {
+  advanceWorkflow,
+  createEmptyCustomerWorkflow,
+  createEmptyJobWorkflow,
+  createEmptyWorkerWorkflow,
+  type ActiveWorkflow,
+  type WorkflowStepResult,
+} from './workflows.ts';
 import {
   planAssistantResponse,
   type AssistantSearchContext,
@@ -55,7 +65,7 @@ import {
   type AssistantUIState,
   type FormBridgeHandler,
 } from './useAssistant.ts';
-import { BOOKING_STATUS_LABELS, type Job } from '../types/index.ts';
+import { BOOKING_STATUS_LABELS, PROFESSION_LABELS, type Job, type Profession, type Worker } from '../types/index.ts';
 
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
@@ -77,8 +87,11 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
   const [pendingProposal, setPendingProposal] = useState<PendingProposal | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
+  const [activeWorkflow, setActiveWorkflow] = useState<ActiveWorkflow | null>(null);
   const [activeJobs, setActiveJobs] = useState<Job[]>(() => getOpenJobs());
+  const [activeWorkers, setActiveWorkers] = useState<Worker[]>(() => getWorkers());
   const [focusedJobIndex, setFocusedJobIndex] = useState(0);
+  const [focusedWorkerIndex, setFocusedWorkerIndex] = useState(0);
   const [searchContext, setSearchContext] = useState<AssistantSearchContext>({});
   const [userLocation, setUserLocation] = useState<UserLocationState>({
     status: 'unknown',
@@ -306,11 +319,14 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           hasActiveFormBridge: formBridgeRef.current !== null,
           activeJobs,
           availableWorkers: getWorkers(),
+          activeWorkers,
           focusedJobIndex,
+          focusedWorkerIndex,
           userBookings,
           searchContext,
           pendingProposal,
           pendingConfirmation,
+          activeWorkflow,
         });
 
         if (plan.updatedSearchContext) {
@@ -325,7 +341,191 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
         const act = plan.action;
 
+        const handleWorkflowResult = (res: WorkflowStepResult) => {
+          setActiveWorkflow(res.workflow);
+          if (!res.completedAction) {
+            if (res.replyText) replyWithVoice(res.replyText);
+            return;
+          }
+
+          if (res.completedAction.type === 'submit_worker_profile') {
+            const d = res.completedAction.draft;
+            const existing = getWorkers().find((w) => w.phone === d.phone);
+            const prof = (d.profession || 'household_helper') as Profession;
+            const workerRecord: Worker = existing
+              ? {
+                  ...existing,
+                  name: d.name,
+                  phone: d.phone,
+                  profession: prof,
+                  skills: d.skills.length > 0 ? d.skills : [PROFESSION_LABELS[prof]],
+                  yearsExperience: Number(d.experience) || 0,
+                  location: d.locality,
+                  minimumWage: Number(d.wage) || 800,
+                  availability: d.availability,
+                }
+              : {
+                  id: `w_${Date.now()}`,
+                  name: d.name,
+                  phone: d.phone,
+                  profession: prof,
+                  skills: d.skills.length > 0 ? d.skills : [PROFESSION_LABELS[prof]],
+                  yearsExperience: Number(d.experience) || 0,
+                  location: d.locality,
+                  serviceRadius: 15,
+                  minimumWage: Number(d.wage) || 800,
+                  availability: d.availability,
+                  languages: [language],
+                  introduction: `${PROFESSION_LABELS[prof]} from ${d.locality}`,
+                  rating: 5.0,
+                  totalJobs: 0,
+                  joinedDate: new Date().toISOString().split('T')[0],
+                  isDemo: false,
+                };
+            saveWorker(workerRecord);
+            setCurrentUser({ id: workerRecord.id, role: 'worker', name: workerRecord.name });
+            setActiveWorkers(getWorkers());
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('voicehire:profile-updated'));
+            }
+            navigate('/profile');
+            replyWithVoice(
+              existing
+                ? `Updated your existing worker profile for ${workerRecord.name} and opened your dashboard.`
+                : `Your worker profile for ${workerRecord.name} is saved! Opening your dashboard.`
+            );
+            return;
+          }
+
+          if (res.completedAction.type === 'submit_customer_profile') {
+            const d = res.completedAction.draft;
+            const existing = getCustomers().find((c) => c.phone === d.phone);
+            const customerRecord = existing
+              ? { ...existing, name: d.name, location: d.location }
+              : {
+                  id: `c_${Date.now()}`,
+                  name: d.name,
+                  phone: d.phone,
+                  location: d.location,
+                  isDemo: false,
+                };
+            saveCustomer(customerRecord);
+            setCurrentUser({ id: customerRecord.id, role: 'customer', name: customerRecord.name });
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('voicehire:profile-updated'));
+            }
+            navigate('/profile');
+            replyWithVoice(
+              `Customer profile for ${customerRecord.name} is saved! Opening your profile.`
+            );
+            return;
+          }
+
+          if (res.completedAction.type === 'submit_job_post') {
+            const d = res.completedAction.draft;
+            const customerId = currentUser?.role === 'customer' ? currentUser.id : 'c1';
+            const category = (d.category || 'household_helper') as Profession;
+            const newJob: Job = {
+              id: `j_${Date.now()}`,
+              customerId,
+              title: d.title || `${PROFESSION_LABELS[category]} needed in ${d.location}`,
+              category,
+              description: d.description,
+              location: d.location,
+              preferredDate: d.preferredDate,
+              budget: Number(d.budget) || 1000,
+              paymentType: 'per_job',
+              materialsProvided: d.materialsStatus === 'yes',
+              requirements: d.requirements,
+              status: 'open',
+              createdAt: new Date().toISOString().split('T')[0],
+              isDemo: false,
+            };
+            saveJob(newJob);
+            setActiveJobs(getOpenJobs());
+            const matches = matchWorkersToJob(newJob, getWorkers());
+            navigate('/hire');
+            replyWithVoice(
+              `Published your job "${newJob.title}" for ${formatRupeesSpoken(newJob.budget)}. Found ${matches.length} matching local worker${matches.length === 1 ? '' : 's'}.`
+            );
+          }
+        };
+
         switch (act.type) {
+          case 'start_worker_registration': {
+            const wf = createEmptyWorkerWorkflow(language);
+            handleWorkflowResult(advanceWorkflow(wf, act.utterance));
+            break;
+          }
+
+          case 'start_customer_registration': {
+            const wf = createEmptyCustomerWorkflow();
+            handleWorkflowResult(advanceWorkflow(wf, act.utterance));
+            break;
+          }
+
+          case 'start_job_posting': {
+            const wf = createEmptyJobWorkflow();
+            handleWorkflowResult(advanceWorkflow(wf, act.utterance));
+            break;
+          }
+
+          case 'advance_workflow': {
+            if (activeWorkflow) {
+              handleWorkflowResult(advanceWorkflow(activeWorkflow, act.utterance));
+            }
+            break;
+          }
+
+          case 'search_workers': {
+            let list = getWorkers();
+            if (act.profession) list = list.filter((w) => w.profession === act.profession);
+            if (act.location) {
+              const loc = act.location.toLowerCase();
+              list = list.filter((w) => w.location.toLowerCase().includes(loc));
+            }
+            if (act.availableOnly) list = list.filter((w) => w.availability === 'available');
+            if (act.limit && act.limit > 0) list = list.slice(0, act.limit);
+
+            setActiveWorkers(list);
+            setFocusedWorkerIndex(0);
+            navigate('/hire');
+
+            if (list.length === 0) {
+              replyWithVoice('I could not find matching workers right now. You can browse all workers on Hire Workers.');
+            } else {
+              const names = list
+                .slice(0, 3)
+                .map((w) => `${w.name}, ${PROFESSION_LABELS[w.profession]} in ${w.location}, ${formatRupeesSpoken(w.minimumWage)} per day`)
+                .join('; ');
+              replyWithVoice(
+                `I found ${list.length} worker${list.length > 1 ? 's' : ''}: ${names}. Say "next worker" or "tell me about this worker" for more.`
+              );
+            }
+            break;
+          }
+
+          case 'focus_worker': {
+            const w = activeWorkers[act.index];
+            if (w) {
+              setFocusedWorkerIndex(act.index);
+              replyWithVoice(
+                `Worker ${act.index + 1}: ${w.name}, ${PROFESSION_LABELS[w.profession]} in ${w.location}, ${w.yearsExperience} years experience, ${formatRupeesSpoken(w.minimumWage)} per day, currently ${w.availability}.`
+              );
+            }
+            break;
+          }
+
+          case 'read_worker_details': {
+            const w = activeWorkers[act.index];
+            if (w) {
+              replyWithVoice(
+                `${w.name} is a ${PROFESSION_LABELS[w.profession]} in ${w.location} with ${w.yearsExperience} years of experience. Skills: ${w.skills.join(', ')}. Daily rate: ${formatRupeesSpoken(w.minimumWage)}. Status: ${w.availability}.`
+              );
+            }
+            break;
+          }
+
           case 'stop_speaking':
             stopSpeakingNow();
             break;
@@ -605,9 +805,12 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     },
     [
       activeJobs,
+      activeWorkers,
+      activeWorkflow,
       appendMessage,
       executeConfirmedAction,
       focusedJobIndex,
+      focusedWorkerIndex,
       language,
       location.pathname,
       navigate,
@@ -712,8 +915,11 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         setAutoListen,
         pendingConfirmation,
         pendingProposal,
+        activeWorkflow,
         activeJobs,
+        activeWorkers,
         focusedJobIndex,
+        focusedWorkerIndex,
         userBookings,
         userLocation,
         startMic,
@@ -727,6 +933,15 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         cancelPending,
         confirmPending,
         rejectPending,
+        confirmWorkflow: () => {
+          if (activeWorkflow) {
+            void submitHandlerRef.current('confirm', false);
+          }
+        },
+        cancelWorkflow: () => {
+          setActiveWorkflow(null);
+          speakReply('Workflow cancelled.');
+        },
         registerFormBridge,
       }}
     >

@@ -1,7 +1,8 @@
 import { createContext, useContext } from 'react';
-import type { Job, Booking } from '../types/index.ts';
+import type { Job, Booking, Worker } from '../types/index.ts';
 import type { UserLocationState } from '../engine/location.ts';
 import type { PendingConfirmation, PendingProposal } from './intelligence.ts';
+import type { ActiveWorkflow } from './workflows.ts';
 
 export type AssistantUIState =
   | 'idle'
@@ -35,8 +36,11 @@ export interface AssistantContextValue {
   setAutoListen: (enabled: boolean) => void;
   pendingConfirmation: PendingConfirmation | null;
   pendingProposal: PendingProposal | null;
+  activeWorkflow: ActiveWorkflow | null;
   activeJobs: Job[];
+  activeWorkers: Worker[];
   focusedJobIndex: number;
+  focusedWorkerIndex: number;
   userBookings: Booking[];
   userLocation: UserLocationState;
   startMic: () => void;
@@ -50,6 +54,8 @@ export interface AssistantContextValue {
   cancelPending: () => void;
   confirmPending: () => void;
   rejectPending: () => void;
+  confirmWorkflow: () => void;
+  cancelWorkflow: () => void;
   registerFormBridge: (handler: FormBridgeHandler | null) => void;
 }
 

@@ -12,6 +12,7 @@ import { parseCustomerJobSpeech, parseWorkerJobSearchSpeech, parseWorkerProfileS
 import { parseAvailabilityChoice, parseConfirmIntent, parseNameAnswer } from '../engine/onboarding.ts';
 import { formatRupeesSpoken } from '../engine/conversationalFormatter.ts';
 import type { CurrentUser } from '../store/index.ts';
+import type { ActiveWorkflow } from './workflows.ts';
 
 export type PendingProposal =
   | { type: 'navigate'; path: string; label: string };
@@ -37,11 +38,14 @@ export interface AssistantDecisionContext {
   hasActiveFormBridge: boolean;
   activeJobs: Job[];
   availableWorkers?: Worker[];
+  activeWorkers?: Worker[];
   focusedJobIndex: number;
+  focusedWorkerIndex?: number;
   userBookings: Booking[];
   searchContext: AssistantSearchContext;
   pendingProposal: PendingProposal | null;
   pendingConfirmation: PendingConfirmation | null;
+  activeWorkflow?: ActiveWorkflow | null;
 }
 
 export interface ProfilePatch {
@@ -82,6 +86,14 @@ export type AssistantAction =
   | { type: 'read_profile' }
   | { type: 'propose_update_name'; newName: string }
   | { type: 'propose_update_availability'; availability: Availability }
+  | { type: 'start_worker_registration'; utterance: string }
+  | { type: 'start_customer_registration'; utterance: string }
+  | { type: 'start_job_posting'; utterance: string }
+  | { type: 'advance_workflow'; utterance: string }
+  | { type: 'search_workers'; profession?: Profession | ''; location?: string; availableOnly?: boolean; limit?: number }
+  | { type: 'focus_worker'; index: number }
+  | { type: 'read_worker_details'; index: number }
+  | { type: 'propose_confirm_booking'; booking: Booking }
   | { type: 'forward_to_form'; utterance: string };
 
 export interface AssistantPlan {
@@ -127,6 +139,14 @@ export function planAssistantResponse(
       action: { type: 'cancel_pending' },
       nextProposal: null,
       nextConfirmation: null,
+    };
+  }
+
+  // 1b. Active multi-turn workflow (registration or job posting)
+  if (ctx.activeWorkflow) {
+    return {
+      replyText: '',
+      action: { type: 'advance_workflow', utterance: text },
     };
   }
 
@@ -197,6 +217,74 @@ export function planAssistantResponse(
     return {
       replyText: '',
       action: { type: 'forward_to_form', utterance: text },
+    };
+  }
+
+  // 5b. Conversational Registration & Job Posting Triggers
+  if (
+    /\b(?:create|register|make|setup|set up)\s+(?:my\s+|a\s+)?(?:customer|job provider|employer)\s+(?:profile|account)\b|\bregister as a (?:customer|job provider|employer)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      replyText: '',
+      action: { type: 'start_customer_registration', utterance: text },
+    };
+  }
+
+  if (
+    /\b(?:create|register|make|setup|set up)\s+(?:my\s+|a\s+)?(?:worker\s+)?profile\b|\bi want to register as\b|\bregister as an?\b/i.test(
+      lower
+    ) &&
+    !/\b(customer|job provider|employer)\b/i.test(lower)
+  ) {
+    return {
+      replyText: '',
+      action: { type: 'start_worker_registration', utterance: text },
+    };
+  }
+
+  if (
+    /\b(?:post a job|create a job|i want to post a job)\b/i.test(lower) ||
+    /\b(?:i need|need)\s+an?\s+(?:electrician|plumber|painter|carpenter|decorator|helper|household helper)\b/i.test(lower)
+  ) {
+    return {
+      replyText: '',
+      action: { type: 'start_job_posting', utterance: text },
+    };
+  }
+
+  // 5c. Voice Worker Discovery ("Find three plumbers near me", "Show the next worker", "Tell me about this worker")
+  if (/\b(next worker|show the next worker)\b/i.test(lower) && (ctx.activeWorkers?.length ?? 0) > 0) {
+    const nextIdx = Math.min((ctx.focusedWorkerIndex ?? 0) + 1, (ctx.activeWorkers?.length ?? 1) - 1);
+    return { replyText: '', action: { type: 'focus_worker', index: nextIdx } };
+  }
+  if (/\b(previous worker|last worker)\b/i.test(lower) && (ctx.activeWorkers?.length ?? 0) > 0) {
+    const prevIdx = Math.max((ctx.focusedWorkerIndex ?? 0) - 1, 0);
+    return { replyText: '', action: { type: 'focus_worker', index: prevIdx } };
+  }
+  if (/\b(tell me about (?:this|that) worker|worker details|open worker profile)\b/i.test(lower) && (ctx.activeWorkers?.length ?? 0) > 0) {
+    return { replyText: '', action: { type: 'read_worker_details', index: ctx.focusedWorkerIndex ?? 0 } };
+  }
+  if (
+    /\b(?:find|show|search)\s+(?:(?:\d+|one|two|three|four|five)\s+)?(?:electricians?|plumbers?|painters?|carpenters?|decorators?|helpers?|workers?)\b/i.test(
+      lower
+    ) &&
+    !/\bjobs?\b/i.test(lower)
+  ) {
+    const parsedW = parseWorkerJobSearchSpeech(text);
+    const numMatch = lower.match(/\b(\d+|one|two|three|four|five)\b/);
+    const wordToNum: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+    const limit = numMatch ? (wordToNum[numMatch[1]] ?? Number(numMatch[1])) : undefined;
+    return {
+      replyText: '',
+      action: {
+        type: 'search_workers',
+        profession: parsedW.profession,
+        location: parsedW.location,
+        availableOnly: /\bavailable|today|tomorrow|now\b/i.test(lower),
+        limit,
+      },
     };
   }
 

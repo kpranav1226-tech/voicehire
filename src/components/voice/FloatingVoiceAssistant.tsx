@@ -84,6 +84,7 @@ export function FloatingVoiceAssistant() {
     setAutoListen,
     pendingConfirmation,
     pendingProposal,
+    activeWorkflow,
     startMic,
     stopMic,
     submitUtterance,
@@ -95,6 +96,8 @@ export function FloatingVoiceAssistant() {
     cancelPending,
     confirmPending,
     rejectPending,
+    confirmWorkflow,
+    cancelWorkflow,
   } = useAssistant();
 
   const { languageMeta, t } = useLanguage();
@@ -340,6 +343,63 @@ export function FloatingVoiceAssistant() {
             )}
             <div ref={messagesEndRef} />
           </div>
+
+          {/* Active Multi-Turn Workflow Preview */}
+          {activeWorkflow && (
+            <div className="px-3.5 py-2.5 bg-primary-50 border-t border-primary-200 space-y-1.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-primary-900">
+                  {activeWorkflow.type === 'worker_registration'
+                    ? 'Worker Registration'
+                    : activeWorkflow.type === 'customer_registration'
+                      ? 'Customer Registration'
+                      : 'Post a Job'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={cancelWorkflow}
+                    className="px-2 py-0.5 rounded border border-surface-300 bg-white text-ink-700 hover:bg-surface-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  {activeWorkflow.awaitingConfirm && (
+                    <button
+                      type="button"
+                      onClick={confirmWorkflow}
+                      className="px-2 py-0.5 rounded bg-primary-700 text-white font-semibold hover:bg-primary-800 cursor-pointer"
+                    >
+                      {activeWorkflow.type === 'job_posting' ? 'Publish' : 'Confirm'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {activeWorkflow.type === 'worker_registration' && (
+                <p className="text-ink-700 leading-snug">
+                  Name: <strong>{activeWorkflow.draft.name || '—'}</strong> · Trade:{' '}
+                  <strong>{activeWorkflow.draft.profession || '—'}</strong> · Area:{' '}
+                  <strong>{activeWorkflow.draft.locality || '—'}</strong> · Exp:{' '}
+                  <strong>{activeWorkflow.draft.experience ? `${activeWorkflow.draft.experience} yrs` : '—'}</strong> · Phone:{' '}
+                  <strong>{activeWorkflow.draft.phone || '—'}</strong>
+                </p>
+              )}
+              {activeWorkflow.type === 'customer_registration' && (
+                <p className="text-ink-700 leading-snug">
+                  Name: <strong>{activeWorkflow.draft.name || '—'}</strong> · Phone:{' '}
+                  <strong>{activeWorkflow.draft.phone || '—'}</strong> · Area:{' '}
+                  <strong>{activeWorkflow.draft.location || '—'}</strong>
+                </p>
+              )}
+              {activeWorkflow.type === 'job_posting' && (
+                <p className="text-ink-700 leading-snug">
+                  Trade: <strong>{activeWorkflow.draft.category || '—'}</strong> · Area:{' '}
+                  <strong>{activeWorkflow.draft.location || '—'}</strong> · Date:{' '}
+                  <strong>{activeWorkflow.draft.preferredDate || '—'}</strong> · Budget:{' '}
+                  <strong>{activeWorkflow.draft.budget ? `₹${activeWorkflow.draft.budget}` : '—'}</strong>
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Confirmation / Proposal Banner */}
           {(pendingConfirmation || pendingProposal) && (

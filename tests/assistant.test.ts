@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 
 import { DEMO_JOBS, DEMO_BOOKINGS, DEMO_WORKERS } from '../src/data/demo.ts';
 import { planAssistantResponse, type AssistantDecisionContext } from '../src/assistant/intelligence.ts';
+import {
+  advanceWorkflow,
+  createEmptyCustomerWorkflow,
+  createEmptyJobWorkflow,
+  createEmptyWorkerWorkflow,
+} from '../src/assistant/workflows.ts';
+import { canRoleExecuteAction } from '../src/assistant/actions.ts';
 import { computeJobDistanceKm, haversineKm, LOCALITY_COORDS } from '../src/engine/location.ts';
 
 function makeContext(overrides: Partial<AssistantDecisionContext> = {}): AssistantDecisionContext {
@@ -176,4 +183,88 @@ test('assistant intelligence handles worker and job provider profile reading and
   const customerWageGuard = planAssistantResponse('Set my daily wage to 1000', customerCtx);
   assert.equal(customerWageGuard.action.type, 'none');
   assert.ok(customerWageGuard.replyText.includes('job provider'));
+});
+
+test('conversational marketplace workflows handle worker registration, customer registration, and job posting', () => {
+  // 1. Trigger intents
+  const startW = planAssistantResponse('I want to register as a painter', makeContext({ currentUser: null }));
+  assert.equal(startW.action.type, 'start_worker_registration');
+
+  const startC = planAssistantResponse('Create a customer profile', makeContext({ currentUser: null }));
+  assert.equal(startC.action.type, 'start_customer_registration');
+
+  const startJ = planAssistantResponse(
+    'I need a painter to paint two rooms in Chittoor this Saturday. My budget is 5000 rupees.',
+    makeContext()
+  );
+  assert.equal(startJ.action.type, 'start_job_posting');
+
+  // 2. Worker registration combined utterance + verbal edit + confirm
+  let wf = createEmptyWorkerWorkflow('english');
+  let step = advanceWorkflow(
+    wf,
+    'Create my profile. My name is Ravi, I am a painter with 5 years experience in Chittoor, phone 9876543210'
+  );
+  assert.ok(step.workflow?.awaitingConfirm);
+  assert.ok(step.replyText.includes('Profile preview'));
+
+  step = advanceWorkflow(step.workflow!, 'Add skill wall putty');
+  assert.ok(step.workflow?.awaitingConfirm);
+  if (step.workflow?.type === 'worker_registration') {
+    assert.ok(step.workflow.draft.skills.includes('wall putty'));
+  }
+
+  step = advanceWorkflow(step.workflow!, 'Confirm');
+  assert.equal(step.workflow, null);
+  assert.equal(step.completedAction?.type, 'submit_worker_profile');
+
+  // 3. Multi-turn customer registration
+  let cwf = createEmptyCustomerWorkflow();
+  let cstep = advanceWorkflow(cwf, 'Lakshmi');
+  cstep = advanceWorkflow(cstep.workflow!, '9876543211');
+  cstep = advanceWorkflow(cstep.workflow!, 'Tirupati');
+  assert.ok(cstep.workflow?.awaitingConfirm);
+  cstep = advanceWorkflow(cstep.workflow!, 'Confirm');
+  assert.equal(cstep.completedAction?.type, 'submit_customer_profile');
+
+  // 4. Customer job posting combined + requirement edit + publish
+  let jwf = createEmptyJobWorkflow();
+  let jstep = advanceWorkflow(
+    jwf,
+    'I need a painter to paint two rooms in Chittoor this Saturday. My budget is 5000 rupees.'
+  );
+  assert.ok(jstep.workflow?.awaitingConfirm);
+  jstep = advanceWorkflow(jstep.workflow!, 'Add requirement bring ladder');
+  assert.ok(jstep.workflow?.awaitingConfirm);
+  jstep = advanceWorkflow(jstep.workflow!, 'Publish');
+  assert.equal(jstep.workflow, null);
+  assert.equal(jstep.completedAction?.type, 'submit_job_post');
+});
+
+test('assistant handles worker discovery and role-based action safeguards', () => {
+  const findPlumbers = planAssistantResponse('Find three plumbers in Chittoor', makeContext());
+  assert.equal(findPlumbers.action.type, 'search_workers');
+  if (findPlumbers.action.type === 'search_workers') {
+    assert.equal(findPlumbers.action.profession, 'plumber');
+    assert.equal(findPlumbers.action.limit, 3);
+  }
+
+  const nextWorker = planAssistantResponse(
+    'Show the next worker',
+    makeContext({ activeWorkers: DEMO_WORKERS, focusedWorkerIndex: 0 })
+  );
+  assert.equal(nextWorker.action.type, 'focus_worker');
+  if (nextWorker.action.type === 'focus_worker') {
+    assert.equal(nextWorker.action.index, 1);
+  }
+
+  assert.equal(canRoleExecuteAction('edit_worker_profile', null).allowed, false);
+  assert.equal(
+    canRoleExecuteAction('edit_worker_profile', { id: 'w1', role: 'worker', name: 'Ramesh' }).allowed,
+    true
+  );
+  assert.equal(
+    canRoleExecuteAction('edit_customer_profile', { id: 'w1', role: 'worker', name: 'Ramesh' }).allowed,
+    false
+  );
 });
