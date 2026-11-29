@@ -16,7 +16,15 @@ export type QaTemplateKey =
   | 'matchReasonResult'
   | 'bookingDetailResult'
   | 'applicantsCountResult'
-  | 'wageSummaryResult';
+  | 'wageSummaryResult'
+  | 'profileViewsUntracked'
+  | 'notSignedIn'
+  | 'applicationCountResult'
+  | 'ratingResult'
+  | 'noRatingYet'
+  | 'profileCompletenessResult'
+  | 'portfolioCountResult'
+  | 'periodComparisonHonest';
 
 const QA_TEMPLATES: Record<QaTemplateKey, Record<Language, string>> = {
   workerCountResult: {
@@ -168,6 +176,126 @@ const QA_TEMPLATES: Record<QaTemplateKey, Record<Language, string>> = {
     odia: '{trade} ର ହାରାହାରି ଦୈନିକ ମଜୁରୀ {avgWage}।',
     assamese: '{trade}-ৰ গড় দৈনিক মজুৰি {avgWage}।',
     urdu: '{trade} کی اوسط یومیہ اجرت {avgWage} ہے۔',
+  },
+  profileViewsUntracked: {
+    english: "I cannot show profile views yet because profile views aren't currently tracked in this browser-only prototype.",
+    telugu: 'ప్రొఫైల్ వ్యూస్ ప్రస్తుతం ఈ బ్రౌజర్ ప్రోటోటైప్‌లో ట్రాక్ చేయబడటం లేదు.',
+    hindi: 'प्रोफ़ाइल व्यूज़ अभी इस ब्राउज़र प्रोटोटाइप में ट्रैक नहीं किए जाते हैं।',
+    tamil: 'சுயவிவரப் பார்வைகள் தற்போது இந்த உலாவி முன்மாதிரியில் கண்காணிக்கப்படவில்லை.',
+    kannada: 'ಪ್ರೊಫೈಲ್ ವೀಕ್ಷಣೆಗಳನ್ನು ಪ್ರಸ್ತುತ ಈ ಬ್ರೌಸರ್ ಮಾದರಿಯಲ್ಲಿ ಟ್ರ್ಯಾಕ್ ಮಾಡಲಾಗುತ್ತಿಲ್ಲ.',
+    malayalam: 'പ്രൊഫൈൽ കാഴ്ചകൾ നിലവിൽ ഈ ബ്രൗസർ പ്രോട്ടോടൈപ്പിൽ ട്രാക്ക് ചെയ്യുന്നില്ല.',
+    bengali: 'প্রোফাইল ভিউ বর্তমানে এই ব্রাউজার প্রোটোটাইপে ট্র্যাক করা হয় না।',
+    marathi: 'प्रोफाइल व्ह्यूज सध्या या ब्राउझर प्रोटोटाइपमध्ये ट्रॅक केले जात नाहीत.',
+    gujarati: 'પ્રોફાઇલ વ્યૂઝ હાલમાં આ બ્રાઉઝર પ્રોટોટાઇપમાં ટ્રેક થતા નથી.',
+    punjabi: 'ਪ੍ਰੋਫਾਈਲ ਵਿਊਜ਼ ਫਿਲਹਾਲ ਇਸ ਬ੍ਰਾਊਜ਼ਰ ਪ੍ਰੋਟੋਟਾਈਪ ਵਿੱਚ ਟਰੈਕ ਨਹੀਂ ਕੀਤੇ ਜਾਂਦੇ।',
+    odia: 'ପ୍ରୋଫାଇଲ୍ ଭ୍ୟୁ ବର୍ତ୍ତମାନ ଏହି ବ୍ରାଉଜର୍ ପ୍ରୋଟୋଟାଇପ୍‌ରେ ଟ୍ରାକ୍ ହେଉନାହିଁ।',
+    assamese: 'প্ৰ’ফাইল ভিউজ বৰ্তমান এই ব্ৰাউজাৰ প্ৰ’ট’টাইপত ট্ৰেক কৰা নহয়।',
+    urdu: 'پروفائل ویوز فی الحال اس براؤزر پروٹوٹائپ میں ٹریک نہیں کیے جاتے۔',
+  },
+  notSignedIn: {
+    english: 'You are not signed in yet. Please sign in on Profile so I can check your account data.',
+    telugu: 'మీరు ఇంకా సైన్ ఇన్ కాలేదు. దయచేసి ప్రొఫైల్‌లో సైన్ ఇన్ అవ్వండి.',
+    hindi: 'आपने अभी साइन इन नहीं किया है। कृपया प्रोफ़ाइल में साइन इन करें।',
+    tamil: 'நீங்கள் இன்னும் உள்நுழையவில்லை. உங்கள் கணக்கு விவரங்களைப் பார்க்க சுயவிவரத்தில் உள்நுழையவும்.',
+    kannada: 'ನೀವು ಇನ್ನೂ ಸೈನ್ ಇನ್ ಆಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ ಸೈನ್ ಇನ್ ಮಾಡಿ.',
+    malayalam: 'നിങ്ങൾ ഇതുവരെ സൈൻ ഇൻ ചെയ്തിട്ടില്ല. ദയവായി പ്രൊഫൈലിൽ സൈൻ ഇൻ ചെയ്യുക.',
+    bengali: 'আপনি এখনও সাইন ইন করেননি। অনুগ্রহ করে প্রোফাইলে সাইন ইন করুন।',
+    marathi: 'तुम्ही अद्याप साइन इन केलेले नाही. कृपया प्रोफाइलवर साइन इन करा.',
+    gujarati: 'તમે હજુ સુધી સાઇન ઇન કર્યું નથી. કૃપા કરીને પ્રોફાઇલ પર સાઇન ઇન કરો.',
+    punjabi: 'ਤੁਸੀਂ ਅਜੇ ਸਾਈਨ ਇਨ ਨਹੀਂ ਕੀਤਾ। ਕਿਰਪਾ ਕਰਕੇ ਪ੍ਰੋਫਾਈਲ ਵਿੱਚ ਸਾਈਨ ਇਨ ਕਰੋ।',
+    odia: 'ଆପଣ ଏପର୍ଯ୍ୟନ୍ତ ସାଇନ୍ ଇନ୍ କରିନାହାନ୍ତି। ଦୟାକରି ପ୍ରୋଫାଇଲ୍‌ରେ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ।',
+    assamese: 'আপুনি এতিয়ালৈকে ছাইন ইন কৰা নাই। অনুগ্ৰহ কৰি প্ৰ’ফাইলত ছাইন ইন কৰক।',
+    urdu: 'آپ نے ابھی تک سائن ان نہیں کیا ہے۔ براہ کرم پروفائل میں سائن ان کریں۔',
+  },
+  applicationCountResult: {
+    english: 'You have {count} job applications/bookings ({accepted} accepted/in-progress).',
+    telugu: 'మీరు {count} పనులకు దరఖాస్తు/బుకింగ్ చేశారు ({accepted} అంగీకరించబడ్డాయి).',
+    hindi: 'आपने {count} कामों के लिए आवेदन/बुकिंग की है ({accepted} स्वीकृत हैं)।',
+    tamil: 'உங்களிடம் {count} வேலை விண்ணப்பங்கள்/முன்பதிவுகள் உள்ளன ({accepted} ஏற்கப்பட்டவை).',
+    kannada: 'ನಿಮ್ಮಲ್ಲಿ {count} ಕೆಲಸದ ಅರ್ಜಿಗಳು/ಬುಕಿಂಗ್‌ಗಳಿವೆ ({accepted} ಸ್ವೀಕರಿಸಲಾಗಿದೆ).',
+    malayalam: 'നിങ്ങൾക്ക് {count} ജോലി അപേക്ഷകൾ/ബുക്കിംഗുകൾ ഉണ്ട് ({accepted} സ്വീകരിച്ചവ).',
+    bengali: 'আপনার {count}টি কাজের আবেদন/বুকিং আছে ({accepted}টি গৃহীত)।',
+    marathi: 'तुमचे {count} कामाचे अर्ज/बुकिंग आहेत ({accepted} स्वीकारले आहेत).',
+    gujarati: 'તમારી પાસે {count} કામની અરજીઓ/બુકિંગ છે ({accepted} સ્વીકૃત).',
+    punjabi: 'ਤੁਹਾਡੀਆਂ {count} ਕੰਮ ਦੀਆਂ ਅਰਜ਼ੀਆਂ/ਬੁਕਿੰਗਾਂ ਹਨ ({accepted} ਮਨਜ਼ੂਰ ਹਨ)।',
+    odia: 'ଆପଣଙ୍କର {count}ଟି କାମ ଆବେଦନ/ବୁକିଂ ଅଛି ({accepted}ଟି ଗୃହୀତ)।',
+    assamese: 'আপোনাৰ {count}টা কামৰ আৱেদন/বুকিং আছে ({accepted}টা গ্ৰহণ কৰা হৈছে)।',
+    urdu: 'آپ کی {count} ملازمت کی درخواستیں/بکنگز ہیں ({accepted} منظور شدہ)۔',
+  },
+  ratingResult: {
+    english: 'Your profile currently has a rating of {rating} stars based on {reviews} reviews and {completed} completed jobs.',
+    telugu: 'మీ ప్రస్తుత రేటింగ్ {rating} నక్షత్రాలు ({reviews} రివ్యూలు, {completed} పూర్తయిన పనులు).',
+    hindi: 'आपकी वर्तमान रेटिंग {rating} स्टार है ({reviews} समीक्षाएं, {completed} पूर्ण काम)।',
+    tamil: 'உங்கள் தற்போதைய மதிப்பீடு {rating} நட்சத்திரங்கள் ({reviews} மதிப்புரைகள், {completed} முடிந்த வேலைகள்).',
+    kannada: 'ನಿಮ್ಮ ಪ್ರಸ್ತುತ ರೇಟಿಂಗ್ {rating} ನಕ್ಷತ್ರಗಳು ({reviews} ವಿಮರ್ಶೆಗಳು, {completed} ಪೂರ್ಣಗೊಂಡ ಕೆಲಸಗಳು).',
+    malayalam: 'നിങ്ങളുടെ നിലവിലെ റേറ്റിംഗ് {rating} നക്ഷത്രങ്ങളാണ് ({reviews} അവലോകനങ്ങൾ, {completed} പൂർത്തിയാക്കിയ ജോലികൾ).',
+    bengali: 'আপনার বর্তমান রেটিং {rating} তারা ({reviews}টি রিভিউ, {completed}টি সম্পন্ন কাজ)।',
+    marathi: 'तुमची सध्याची रेटिंग {rating} तारे आहे ({reviews} पुनरावलोकने, {completed} पूर्ण कामे).',
+    gujarati: 'તમારું વર્તમાન રેટિંગ {rating} સ્ટાર છે ({reviews} સમીક્ષાઓ, {completed} પૂર્ણ કામ).',
+    punjabi: 'ਤੁਹਾਡੀ ਮੌਜੂਦਾ ਰੇਟਿੰਗ {rating} ਸਟਾਰ ਹੈ ({reviews} ਸਮੀਖਿਆਵਾਂ, {completed} ਮੁਕੰਮਲ ਕੰਮ)।',
+    odia: 'ଆପଣଙ୍କର ବର୍ତ୍ତମାନ ରେଟିଂ {rating} ତାରା ({reviews}ଟି ସମୀକ୍ଷା, {completed}ଟି ସମ୍ପୂର୍ଣ୍ଣ କାମ)।',
+    assamese: 'আপোনাৰ বৰ্তমান ৰেটিং {rating} তাৰকা ({reviews}টা পৰ্যালোচনা, {completed}টা সম্পূৰ্ণ কাম)।',
+    urdu: 'آپ کی موجودہ ریٹنگ {rating} ستارے ہے ({reviews} جائزے، {completed} مکمل کام)۔',
+  },
+  noRatingYet: {
+    english: "I couldn't find a rating for your profile yet.",
+    telugu: 'మీ ప్రొఫైల్‌కు ఇంకా రేటింగ్ రాలేదు.',
+    hindi: 'आपकी प्रोफ़ाइल के लिए अभी कोई रेटिंग नहीं है।',
+    tamil: 'உங்கள் சுயவிவரத்திற்கு இன்னும் மதிப்பீடு இல்லை.',
+    kannada: 'ನಿಮ್ಮ ಪ್ರೊಫೈಲ್‌ಗೆ ಇನ್ನೂ ರೇಟಿಂಗ್ ಇಲ್ಲ.',
+    malayalam: 'നിങ്ങളുടെ പ്രൊഫൈലിന് ഇതുവരെ റേറ്റിംഗ് ലഭിച്ചിട്ടില്ല.',
+    bengali: 'আপনার প্রোফাইলের জন্য এখনও কোনো রেটিং নেই।',
+    marathi: 'तुमच्या प्रोफाइलसाठी अद्याप कोणतीही रेटिंग नाही.',
+    gujarati: 'તમારી પ્રોફાઇલ માટે હજુ સુધી કોઈ રેટિંગ નથી.',
+    punjabi: 'ਤੁਹਾਡੀ ਪ੍ਰੋਫਾਈਲ ਲਈ ਅਜੇ ਕੋਈ ਰੇਟਿੰਗ ਨਹੀਂ ਹੈ।',
+    odia: 'ଆପଣଙ୍କ ପ୍ରୋଫାଇଲ୍ ପାଇଁ ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି ରେଟିଂ ନାହିଁ।',
+    assamese: 'আপোনাৰ প্ৰ’ফাইলৰ বাবে এতিয়ালৈকে কোনো ৰেটিং নাই।',
+    urdu: 'آپ کے پروفائل کے لیے ابھی تک کوئی ریٹنگ موجود نہیں ہے۔',
+  },
+  profileCompletenessResult: {
+    english: 'Your profile is {percent}% complete. {tips}',
+    telugu: 'మీ ప్రొఫైల్ {percent}% పూర్తయింది. {tips}',
+    hindi: 'आपकी प्रोफ़ाइल {percent}% पूर्ण है। {tips}',
+    tamil: 'உங்கள் சுயவிவரம் {percent}% நிறைவடைந்துள்ளது. {tips}',
+    kannada: 'ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ {percent}% ಪೂರ್ಣಗೊಂಡಿದೆ. {tips}',
+    malayalam: 'നിങ്ങളുടെ പ്രൊഫൈൽ {percent}% പൂർത്തിയായി. {tips}',
+    bengali: 'আপনার প্রোফাইল {percent}% সম্পূর্ণ হয়েছে। {tips}',
+    marathi: 'तुमची प्रोफाइल {percent}% पूर्ण झाली आहे. {tips}',
+    gujarati: 'તમારી પ્રોફાઇલ {percent}% પૂર્ણ થઈ છે. {tips}',
+    punjabi: 'ਤੁਹਾਡੀ ਪ੍ਰੋਫਾਈਲ {percent}% ਮੁਕੰਮਲ ਹੈ। {tips}',
+    odia: 'ଆପଣଙ୍କ ପ୍ରୋଫାଇଲ୍ {percent}% ସମ୍ପୂର୍ଣ୍ଣ ହୋଇଛି। {tips}',
+    assamese: 'আপোনাৰ প্ৰ’ফাইল {percent}% সম্পূৰ্ণ হৈছে। {tips}',
+    urdu: 'آپ کا پروفائل {percent}% مکمل ہے۔ {tips}',
+  },
+  portfolioCountResult: {
+    english: 'You have {count} portfolio projects: {titles}.',
+    telugu: 'మీ పోర్ట్‌ఫోలియోలో {count} ప్రాజెక్టులు ఉన్నాయి: {titles}.',
+    hindi: 'आपके पोर्टफोलियो में {count} प्रोजेक्ट हैं: {titles}।',
+    tamil: 'உங்கள் போர்ட்ஃபோலியோவில் {count} திட்டங்கள் உள்ளன: {titles}.',
+    kannada: 'ನಿಮ್ಮ ಪೋರ್ಟ್‌ಫೋಲಿಯೊದಲ್ಲಿ {count} ಯೋಜನೆಗಳಿವೆ: {titles}.',
+    malayalam: 'നിങ്ങളുടെ പോർട്ട്‌ഫോളിയോയിൽ {count} പ്രോജക്റ്റുകൾ ഉണ്ട്: {titles}.',
+    bengali: 'আপনার পোর্টফোলিওতে {count}টি প্রজেক্ট আছে: {titles}।',
+    marathi: 'तुमच्या पोर्टफोलिओमध्ये {count} प्रकल्प आहेत: {titles}.',
+    gujarati: 'તમારા પોર્ટફોલિયોમાં {count} પ્રોજેક્ટ છે: {titles}.',
+    punjabi: 'ਤੁਹਾਡੇ ਪੋਰਟਫੋਲੀਓ ਵਿੱਚ {count} ਪ੍ਰੋਜੈਕਟ ਹਨ: {titles}।',
+    odia: 'ଆପଣଙ୍କ ପୋର୍ଟଫୋଲିଓରେ {count}ଟି ପ୍ରୋଜେକ୍ଟ ଅଛି: {titles}।',
+    assamese: 'আপোনাৰ প’ৰ্টফ’লিঅ’ত {count}টা প্ৰকল্প আছে: {titles}।',
+    urdu: 'آپ کے پورٹ فولیو میں {count} پروجیکٹس ہیں: {titles}۔',
+  },
+  periodComparisonHonest: {
+    english: 'You have {completed} completed jobs and {bookings} active bookings recorded. Month-over-month historical breakdowns are not tracked in this prototype.',
+    telugu: 'మీరు {completed} పనులు పూర్తి చేశారు మరియు {bookings} బుకింగ్‌లు ఉన్నాయి. నెలవారీ చారిత్రక పోలిక ఈ ప్రోటోటైప్‌లో ట్రాక్ చేయబడదు.',
+    hindi: 'आपके {completed} पूर्ण काम और {bookings} बुकिंग दर्ज हैं। मासिक ऐतिहासिक तुलना इस प्रोटोटाइप में ट्रैक नहीं की जाती।',
+    tamil: 'உங்களிடம் {completed} முடிந்த வேலைகள் மற்றும் {bookings} முன்பதிவுகள் உள்ளன. மாதந்தோறும் ஒப்பீடு இதில் கண்காணிக்கப்படவில்லை.',
+    kannada: 'ನಿಮ್ಮಲ್ಲಿ {completed} ಪೂರ್ಣಗೊಂಡ ಕೆಲಸಗಳು ಮತ್ತು {bookings} ಬುಕಿಂಗ್‌ಗಳಿವೆ. ತಿಂಗಳುವಾರು ಹೋಲಿಕೆ ಇಲ್ಲಿ ಟ್ರ್ಯಾಕ್ ಆಗುವುದಿಲ್ಲ.',
+    malayalam: 'നിങ്ങൾക്ക് {completed} പൂർത്തിയായ ജോലികളും {bookings} ബുക്കിംഗുകളും ഉണ്ട്. പ്രതിമാസ താരതമ്യം ഇവിടെ ട്രാക്ക് ചെയ്യുന്നില്ല.',
+    bengali: 'আপনার {completed}টি সম্পন্ন কাজ এবং {bookings}টি বুকিং নথিভুক্ত আছে। মাসিক তুলনা এখানে ট্র্যাক করা হয় না।',
+    marathi: 'तुमची {completed} पूर्ण कामे आणि {bookings} बुकिंग नोंदवली आहेत. मासिक तुलना येथे ट्रॅक केली जात नाही.',
+    gujarati: 'તમારા {completed} પૂર્ણ કામ અને {bookings} બુકિંગ નોંધાયેલા છે. માસિક સરખામણી અહીં ટ્રેક થતી નથી.',
+    punjabi: 'ਤੁਹਾਡੇ {completed} ਮੁਕੰਮਲ ਕੰਮ ਅਤੇ {bookings} ਬੁਕਿੰਗਾਂ ਦਰਜ ਹਨ। ਮਹੀਨਾਵਾਰ ਤੁਲਨਾ ਇੱਥੇ ਟਰੈਕ ਨਹੀਂ ਹੁੰਦੀ।',
+    odia: 'ଆପଣଙ୍କର {completed}ଟି ସମ୍ପୂର୍ଣ୍ଣ କାମ ଏବଂ {bookings}ଟି ବୁକିଂ ଅଛି। ମାସିକ ତୁଳନା ଏଠାରେ ଟ୍ରାକ୍ ହୁଏ ନାହିଁ।',
+    assamese: 'আপোনাৰ {completed}টা সম্পূৰ্ণ কাম আৰু {bookings}টা বুকিং আছে। মাহেকীয়া তুলনা ইয়াত ট্ৰেক কৰা নহয়।',
+    urdu: 'آپ کے {completed} مکمل کام اور {bookings} بکنگز درج ہیں۔ ماہانہ تقابلی ریکارڈ اس پروٹوٹائپ میں ٹریک نہیں کیا جاتا۔',
   },
 };
 

@@ -600,6 +600,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
               language: act.languageFilter,
               minExperience: act.minExperience,
               minRating: act.minRating,
+              maxWage: act.maxWage,
             });
             let usedNearbyFallback = false;
             if (list.length === 0 && (targetCity || act.location)) {
@@ -778,13 +779,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             const savedLoc = getSavedLocation();
             const targetCity = act.city ?? (act.useSavedCity ? savedLoc.city : undefined);
             const targetState = act.state ?? (act.useSavedCity ? savedLoc.state : undefined);
-            const matches = searchJobs('', {
+            let matches = searchJobs('', {
               profession: act.profession || undefined,
               city: targetCity,
               state: targetState,
               location: !targetCity && !targetState ? act.location : undefined,
               scope: act.scope,
             });
+            if (typeof act.maxBudget === 'number' && act.maxBudget > 0) {
+              matches = matches.filter((j) => j.budget <= act.maxBudget!);
+            }
             setActiveJobs(matches);
             setFocusedJobIndex(0);
             const params = new URLSearchParams();

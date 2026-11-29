@@ -23,7 +23,15 @@ import { matchWorkersToJob } from '../engine/matching.ts';
 import { parseLocationFromSpeech } from '../data/indiaLocations.ts';
 import { compareTwoWorkers, evaluateWorkerProfile } from '../engine/workerEvaluation.ts';
 import { classifyConversationalQuestion } from './questionClassifier.ts';
-import { retrieveAnalyticsAnswer, retrieveSelectedWorkerAspect } from './dataRetriever.ts';
+import {
+  retrieveAnalyticsAnswer,
+  retrieveApplicationsSummary,
+  retrievePeriodComparison,
+  retrievePortfolioSummary,
+  retrieveProfileCompleteness,
+  retrieveSelectedWorkerAspect,
+} from './dataRetriever.ts';
+import { resolveIntentFromRegistry } from './intentRegistry.ts';
 import { validateAssistantReply } from './responseValidator.ts';
 
 export type PendingProposal =
@@ -85,7 +93,7 @@ export type AssistantAction =
   | { type: 'navigate'; path: string }
   | { type: 'go_back' }
   | { type: 'switch_language'; language: Language }
-  | { type: 'search_jobs'; profession?: Profession | ''; location?: string; city?: string; state?: string; scope?: 'local' | 'state' | 'india'; nearbyOnly?: boolean; useSavedCity?: boolean }
+  | { type: 'search_jobs'; profession?: Profession | ''; location?: string; city?: string; state?: string; scope?: 'local' | 'state' | 'india'; nearbyOnly?: boolean; maxBudget?: number; useSavedCity?: boolean }
   | { type: 'search_nearby_gps'; profession?: Profession | '' }
   | { type: 'focus_job'; index: number }
   | { type: 'read_job_details'; index: number }
@@ -116,6 +124,7 @@ export type AssistantAction =
       availableOnly?: boolean;
       minExperience?: number;
       minRating?: number;
+      maxWage?: number;
       languageFilter?: Language;
       sortBy?: 'cheapest' | 'highest_rated';
       limit?: number;
@@ -332,6 +341,18 @@ export function planAssistantResponse(
   }
 
   // 5d. Answer-First Question Classifier (Analytics, Worker Evaluation, Hiring, Workplace Location)
+  const regEarly = resolveIntentFromRegistry(text);
+  if (regEarly.intent === 'COMPARE_PERIODS') {
+    const cw = ctx.currentUser?.role === 'worker'
+      ? (ctx.availableWorkers ?? []).find((w) => w.id === ctx.currentUser?.id)
+      : undefined;
+    const res = retrievePeriodComparison(cw, ctx.userBookings, lang);
+    return {
+      replyText: validateAssistantReply(res.reply, { language: lang, previousAssistantReply: ctx.previousAssistantReply }),
+      action: { type: 'none' },
+    };
+  }
+
   const qClass = classifyConversationalQuestion(text);
   if (qClass.category === 'GET_WORK_LOCATION') {
     return { replyText: '', action: { type: 'read_work_location' } };
@@ -426,6 +447,115 @@ export function planAssistantResponse(
         previousAssistantReply: ctx.previousAssistantReply,
       }),
       action: { type: 'none' },
+    };
+  }
+
+  // 5d-bis. Centralized Intent Registry dispatch (Portfolio, Applications, Completeness, Period Comparison, Map, Language/Rating/Price/Budget Search)
+  const reg = resolveIntentFromRegistry(text);
+  const currentWorkerRecord = ctx.currentUser?.role === 'worker'
+    ? (ctx.availableWorkers ?? []).find((w) => w.id === ctx.currentUser?.id)
+    : undefined;
+
+  if (reg.intent === 'COMPARE_PERIODS') {
+    const res = retrievePeriodComparison(currentWorkerRecord, ctx.userBookings, lang);
+    return {
+      replyText: validateAssistantReply(res.reply, { language: lang, previousAssistantReply: ctx.previousAssistantReply }),
+      action: { type: 'none' },
+    };
+  }
+
+  if (reg.intent === 'PROFILE_COMPLETENESS') {
+    const res = retrieveProfileCompleteness(currentWorkerRecord, ctx.userBookings, ctx.activeJobs, lang);
+    return {
+      replyText: validateAssistantReply(res.reply, { language: lang, previousAssistantReply: ctx.previousAssistantReply }),
+      action: { type: 'navigate', path: res.navigateTo },
+    };
+  }
+
+  if (reg.intent === 'COUNT_PORTFOLIO' || reg.intent === 'FILTER_PORTFOLIO') {
+    const res = retrievePortfolioSummary(currentWorkerRecord, reg.entities.portfolioFilter, lang);
+    return {
+      replyText: validateAssistantReply(res.reply, { language: lang, previousAssistantReply: ctx.previousAssistantReply }),
+      action: res.navigateTo ? { type: 'navigate', path: res.navigateTo } : { type: 'none' },
+    };
+  }
+
+  if (
+    reg.intent === 'VIEW_PENDING_APPLICATIONS' ||
+    reg.intent === 'VIEW_ACCEPTED_APPLICATIONS' ||
+    reg.intent === 'VIEW_DECLINED_APPLICATIONS'
+  ) {
+    const statusMap = {
+      VIEW_PENDING_APPLICATIONS: 'pending',
+      VIEW_ACCEPTED_APPLICATIONS: 'accepted',
+      VIEW_DECLINED_APPLICATIONS: 'declined',
+    } as const;
+    const res = retrieveApplicationsSummary(ctx.userBookings, statusMap[reg.intent], lang);
+    return {
+      replyText: validateAssistantReply(res.reply, { language: lang, previousAssistantReply: ctx.previousAssistantReply }),
+      action: { type: 'navigate', path: res.navigateTo },
+    };
+  }
+
+  if (reg.intent === 'WITHDRAW_APPLICATION') {
+    const pendingBooking = ctx.userBookings.find(
+      (b) => b.status === 'posted' || b.status === 'worker_selected'
+    );
+    if (!pendingBooking) {
+      return {
+        replyText: 'You do not have any pending job applications to withdraw right now.',
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/bookings', label: 'Bookings' },
+      };
+    }
+    return {
+      replyText: `Do you want me to withdraw/cancel your application ${pendingBooking.id}? Say "yes" or "confirm".`,
+      action: { type: 'propose_cancel_booking', booking: pendingBooking },
+      nextConfirmation: { type: 'cancel_booking', booking: pendingBooking },
+    };
+  }
+
+  if (reg.intent === 'OPEN_MAP') {
+    return { replyText: '', action: { type: 'read_work_location' } };
+  }
+
+  if (
+    reg.intent === 'FIND_WORKERS_BY_LANGUAGE' ||
+    reg.intent === 'FIND_WORKERS_BY_RATING' ||
+    reg.intent === 'FIND_WORKERS_BY_PRICE'
+  ) {
+    return {
+      replyText: '',
+      action: {
+        type: 'search_workers',
+        profession: reg.entities.skill ? '' : (reg.entities.profession || ''),
+        skill: reg.entities.skill,
+        city: reg.entities.city,
+        state: reg.entities.state,
+        scope: reg.entities.isAllIndia ? 'india' : reg.entities.city ? 'local' : reg.entities.state ? 'state' : undefined,
+        availableOnly: reg.entities.availableOnly,
+        minExperience: reg.entities.minExperience,
+        minRating: reg.entities.minRating,
+        maxWage: reg.entities.maxWage,
+        languageFilter: reg.entities.languageFilter,
+        useSavedCity: reg.entities.useSavedCity,
+      },
+    };
+  }
+
+  if (reg.intent === 'FIND_JOBS_BY_BUDGET' || reg.intent === 'FIND_JOBS_BY_DATE') {
+    return {
+      replyText: '',
+      action: {
+        type: 'search_jobs',
+        profession: reg.entities.profession || '',
+        location: reg.entities.city ?? reg.entities.state,
+        city: reg.entities.city,
+        state: reg.entities.state,
+        scope: reg.entities.isAllIndia ? 'india' : reg.entities.city ? 'local' : reg.entities.state ? 'state' : undefined,
+        maxBudget: reg.entities.budget,
+        useSavedCity: reg.entities.useSavedCity,
+      },
     };
   }
 

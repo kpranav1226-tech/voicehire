@@ -16,6 +16,7 @@ import {
   transliterateText,
 } from '../engine/contentLocalizer.ts';
 import { formatRupeesForLang } from './i18nReplies.ts';
+import { formatQaTemplate } from './qaTemplates.ts';
 import type { WorkerAspect } from './questionClassifier.ts';
 import type { CurrentUser } from '../store/index.ts';
 
@@ -29,23 +30,13 @@ export function retrieveAnalyticsAnswer(
 ): { reply: string; navigateTo?: string } {
   if (kind === 'views') {
     return {
-      reply:
-        lang === 'telugu'
-          ? 'ప్రొఫైల్ వ్యూస్ మరియు సెర్చ్ ఇంప్రెషన్స్ ప్రస్తుతం ట్రాక్ చేయబడటం లేదు. మీ ప్రొఫైల్ పూర్తి స్థాయి మరియు బుకింగ్ వివరాలు చూడవచ్చు.'
-          : lang === 'hindi'
-            ? 'प्रोफ़ाइल व्यूज़ और सर्च इम्प्रेशन अभी ट्रैक नहीं किए जाते हैं। आप अपनी प्रोफ़ाइल पूर्णता और बुकिंग देख सकते हैं।'
-            : "I cannot show profile views yet because profile views aren't currently tracked in this browser-only prototype.",
+      reply: formatQaTemplate(lang, 'profileViewsUntracked', {}),
     };
   }
 
   if (!currentUser) {
     return {
-      reply:
-        lang === 'telugu'
-          ? 'మీరు ఇంకా సైన్ ఇన్ కాలేదు. దయచేసి ప్రొఫైల్‌లో సైన్ ఇన్ అవ్వండి.'
-          : lang === 'hindi'
-            ? 'आपने अभी साइन इन नहीं किया है। कृपया प्रोफ़ाइल में साइन इन करें।'
-            : 'You are not signed in yet. Please sign in on Profile so I can check your account data.',
+      reply: formatQaTemplate(lang, 'notSignedIn', {}),
       navigateTo: '/profile',
     };
   }
@@ -54,12 +45,7 @@ export function retrieveAnalyticsAnswer(
     const count = userBookings.length;
     const accepted = userBookings.filter((b) => b.status !== 'posted' && b.status !== 'worker_selected').length;
     return {
-      reply:
-        lang === 'telugu'
-          ? `మీరు ${count} పనులకు దరఖాస్తు/బుకింగ్ చేశారు (${accepted} అంగీకరించబడ్డాయి).`
-          : lang === 'hindi'
-            ? `आपने ${count} कामों के लिए आवेदन/बुकिंग की है (${accepted} स्वीकृत हैं)।`
-            : `You have ${count} job application${count === 1 ? '' : 's'}/booking${count === 1 ? '' : 's'} (${accepted} accepted/in-progress).`,
+      reply: formatQaTemplate(lang, 'applicationCountResult', { count, accepted }),
       navigateTo: '/bookings',
     };
   }
@@ -85,32 +71,32 @@ export function retrieveAnalyticsAnswer(
   if (kind === 'rating') {
     if (report.averageRating === null) {
       return {
-        reply:
-          lang === 'telugu'
-            ? 'మీ ప్రొఫైల్‌కు ఇంకా రేటింగ్ రాలేదు.'
-            : lang === 'hindi'
-              ? 'आपकी प्रोफ़ाइल के लिए अभी कोई रेटिंग नहीं है।'
-              : "I couldn't find a rating for your profile yet.",
+        reply: formatQaTemplate(lang, 'noRatingYet', {}),
       };
     }
     return {
-      reply:
-        lang === 'telugu'
-          ? `మీ ప్రస్తుత రేటింగ్ ${report.averageRating} నక్షత్రాలు (${report.reviewCount} రివ్యూలు, ${report.completedBookings} పూర్తయిన పనులు).`
-          : lang === 'hindi'
-            ? `आपकी वर्तमान रेटिंग ${report.averageRating} स्टार है (${report.reviewCount} समीक्षाएं, ${report.completedBookings} पूर्ण काम)।`
-            : `Your profile currently has a rating of ${report.averageRating} stars based on ${report.reviewCount} review${report.reviewCount === 1 ? '' : 's'} and ${report.completedBookings} completed job${report.completedBookings === 1 ? '' : 's'}.`,
+      reply: formatQaTemplate(lang, 'ratingResult', {
+        rating: report.averageRating,
+        reviews: report.reviewCount,
+        completed: report.completedBookings,
+      }),
     };
   }
 
   if (kind === 'improve') {
     if (report.recommendations.length === 0) {
       return {
-        reply: 'Your profile is 100% complete with photo, skills, introduction, and portfolio!',
+        reply: formatQaTemplate(lang, 'profileCompletenessResult', {
+          percent: 100,
+          tips: 'Photo, skills, introduction, and portfolio are all complete.',
+        }),
       };
     }
     return {
-      reply: `Your profile is ${report.completenessPercent}% complete. ${report.recommendations.slice(0, 2).join(' ')}`,
+      reply: formatQaTemplate(lang, 'profileCompletenessResult', {
+        percent: report.completenessPercent,
+        tips: report.recommendations.slice(0, 2).join(' '),
+      }),
       navigateTo: '/profile',
     };
   }
@@ -187,4 +173,114 @@ export function retrieveSelectedWorkerAspect(
     default:
       return evaluateWorkerProfile(rawWorker, lang).suitabilityNote;
   }
+}
+
+export function retrievePortfolioSummary(
+  worker: Worker | undefined,
+  filterQuery: string | undefined,
+  lang: Language
+): { reply: string; navigateTo?: string } {
+  if (!worker) {
+    return { reply: formatQaTemplate(lang, 'notSignedIn', {}), navigateTo: '/profile' };
+  }
+  const items = worker.portfolio ?? [];
+  const filtered = filterQuery
+    ? items.filter(
+        (p) =>
+          p.title.toLowerCase().includes(filterQuery.toLowerCase()) ||
+          p.description.toLowerCase().includes(filterQuery.toLowerCase()) ||
+          p.category.toLowerCase().includes(filterQuery.toLowerCase())
+      )
+    : items;
+  if (filtered.length === 0) {
+    return {
+      reply: filterQuery
+        ? `No portfolio projects matched "${filterQuery}". You have ${items.length} total portfolio project${items.length === 1 ? '' : 's'}.`
+        : 'You have 0 portfolio projects uploaded yet. Opening Profile so you can add completed work.',
+      navigateTo: '/profile',
+    };
+  }
+  const titles = filtered.slice(0, 3).map((p) => p.title).join(', ');
+  return {
+    reply: formatQaTemplate(lang, 'portfolioCountResult', { count: filtered.length, titles }),
+    navigateTo: '/profile',
+  };
+}
+
+export function retrieveApplicationsSummary(
+  userBookings: Booking[],
+  statusFilter: 'pending' | 'accepted' | 'declined' | undefined,
+  lang: Language
+): { reply: string; navigateTo: string } {
+  const isAcceptedStatus = (status: Booking['status']) =>
+    status === 'worker_accepted' ||
+    status === 'scope_confirmed' ||
+    status === 'booking_confirmed' ||
+    status === 'work_started' ||
+    status === 'work_completed' ||
+    status === 'completion_confirmed';
+
+  let filtered = userBookings;
+  if (statusFilter === 'pending') {
+    filtered = userBookings.filter((b) => b.status === 'posted' || b.status === 'worker_selected');
+  } else if (statusFilter === 'accepted') {
+    filtered = userBookings.filter((b) => isAcceptedStatus(b.status));
+  } else if (statusFilter === 'declined') {
+    filtered = [];
+  }
+  if (filtered.length === 0) {
+    return {
+      reply: statusFilter
+        ? `You have 0 ${statusFilter} applications/bookings right now.`
+        : formatQaTemplate(lang, 'applicationCountResult', { count: 0, accepted: 0 }),
+      navigateTo: '/bookings',
+    };
+  }
+  const accepted = userBookings.filter((b) => isAcceptedStatus(b.status)).length;
+  if (!statusFilter) {
+    return {
+      reply: formatQaTemplate(lang, 'applicationCountResult', { count: filtered.length, accepted }),
+      navigateTo: '/bookings',
+    };
+  }
+  const ids = filtered.slice(0, 3).map((b) => `${b.id} (${b.status})`).join(', ');
+  return {
+    reply: `You have ${filtered.length} ${statusFilter} application${filtered.length === 1 ? '' : 's'}/booking${filtered.length === 1 ? '' : 's'}: ${ids}.`,
+    navigateTo: '/bookings',
+  };
+}
+
+export function retrievePeriodComparison(
+  worker: Worker | undefined,
+  userBookings: Booking[],
+  lang: Language
+): { reply: string } {
+  if (!worker) {
+    return { reply: formatQaTemplate(lang, 'notSignedIn', {}) };
+  }
+  return {
+    reply: formatQaTemplate(lang, 'periodComparisonHonest', {
+      completed: worker.totalJobs,
+      bookings: userBookings.length,
+    }),
+  };
+}
+
+export function retrieveProfileCompleteness(
+  worker: Worker | undefined,
+  userBookings: Booking[],
+  activeJobs: Job[],
+  lang: Language
+): { reply: string; navigateTo: string } {
+  if (!worker) {
+    return { reply: formatQaTemplate(lang, 'notSignedIn', {}), navigateTo: '/profile' };
+  }
+  const report = computeWorkerAnalytics(worker, userBookings, activeJobs);
+  return {
+    reply: formatQaTemplate(lang, 'profileCompletenessResult', {
+      percent: report.completenessPercent,
+      tips: report.recommendations.slice(0, 2).join(' ') || 'All sections are complete.',
+    }),
+    navigateTo: '/profile',
+  };
 }
