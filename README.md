@@ -8,6 +8,7 @@ VoiceHire is a multilingual, voice-first local employment marketplace connecting
 
 ## Features
 
+- **Persistent, Movable AI Voice Assistant (`src/assistant/`, `FloatingVoiceAssistant.tsx`)**: Draggable VoiceHire floating microphone available on every route (persisted position across navigation and refresh, with keyboard/reset fallback) supporting natural commands across navigation, job search, GPS nearby distance, profile updates, bookings, form editing, website FAQ, and 12-language switching with confirmation before consequential actions.
 - **12 Indian Languages + Voice Language Switching**: Dedicated `/language` screen and global header switcher supporting **Telugu (`తెలుగు`), Hindi (`हिन्दी`), Tamil (`தமிழ்`), Kannada (`ಕನ್ನಡ`), Malayalam (`മലയാളം`), Bengali (`বাংলা`), Marathi (`मराठी`), Gujarati (`ગુજરાતી`), Punjabi (`ਪੰਜਾਬੀ`), Odia (`ଓଡ଼ିଆ`), Assamese (`অসমীয়া`), Urdu (`اردو`, RTL), and English**, switchable by button or spoken command (`"Switch to Telugu"`, `"हिंदी में बोलो"`, `"தமிழில் பேசுங்கள்"`).
 - **Worker Voice Job Discovery (`/find-work`)**: Speak natural requests (`"I am looking for painting jobs in Chittoor"`), review/edit transcripts, confirm cautiously extracted criteria, and view ranked matches via the local matching engine.
 - **Customer Voice Job Creation (`/hire/post-job`)**: Speak job requirements (`"I need a painter to paint two rooms in Chittoor this Saturday. My budget is five thousand rupees."`), review flagged uncertainties, preview the job card, publish, and select matched local workers.

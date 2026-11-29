@@ -5,6 +5,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { LanguageProvider } from './i18n/LanguageContext.tsx';
+import { AssistantProvider } from './assistant/AssistantContext.tsx';
 import { Layout } from './components/layout/Layout';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { HomePage } from './pages/HomePage';
@@ -46,22 +47,24 @@ export default function App() {
   return (
     <LanguageProvider>
       <BrowserRouter>
-        <Layout>
-          <ErrorBoundary>
-            <Suspense fallback={<PageLoadingFallback />}>
-              <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/language" element={<LanguageSelectionPage />} />
-                <Route path="/find-work" element={<FindWorkPage />} />
-                <Route path="/hire" element={<HireWorkersPage />} />
-                <Route path="/hire/post-job" element={<PostJobPage />} />
-                <Route path="/bookings" element={<BookingsPage />} />
-                <Route path="/profile" element={<ProfilePage />} />
-                <Route path="*" element={<HomePage />} />
-              </Routes>
-            </Suspense>
-          </ErrorBoundary>
-        </Layout>
+        <AssistantProvider>
+          <Layout>
+            <ErrorBoundary>
+              <Suspense fallback={<PageLoadingFallback />}>
+                <Routes>
+                  <Route path="/" element={<HomePage />} />
+                  <Route path="/language" element={<LanguageSelectionPage />} />
+                  <Route path="/find-work" element={<FindWorkPage />} />
+                  <Route path="/hire" element={<HireWorkersPage />} />
+                  <Route path="/hire/post-job" element={<PostJobPage />} />
+                  <Route path="/bookings" element={<BookingsPage />} />
+                  <Route path="/profile" element={<ProfilePage />} />
+                  <Route path="*" element={<HomePage />} />
+                </Routes>
+              </Suspense>
+            </ErrorBoundary>
+          </Layout>
+        </AssistantProvider>
       </BrowserRouter>
     </LanguageProvider>
   );

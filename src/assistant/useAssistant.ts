@@ -1,0 +1,59 @@
+import { createContext, useContext } from 'react';
+import type { Job, Booking } from '../types/index.ts';
+import type { UserLocationState } from '../engine/location.ts';
+import type { PendingConfirmation, PendingProposal } from './intelligence.ts';
+
+export type AssistantUIState =
+  | 'idle'
+  | 'listening'
+  | 'processing'
+  | 'speaking'
+  | 'waiting_confirmation'
+  | 'error';
+
+export interface AssistantMessage {
+  id: string;
+  sender: 'user' | 'assistant';
+  text: string;
+}
+
+export type FormBridgeHandler = (utterance: string) => string | void;
+
+export interface AssistantContextValue {
+  isOpen: boolean;
+  openAssistant: () => void;
+  closeAssistant: () => void;
+  state: AssistantUIState;
+  messages: AssistantMessage[];
+  transcript: string;
+  interimTranscript: string;
+  error: string | null;
+  speechSupported: boolean;
+  speechServiceUnavailable: boolean;
+  permissionDenied: boolean;
+  pendingConfirmation: PendingConfirmation | null;
+  pendingProposal: PendingProposal | null;
+  activeJobs: Job[];
+  focusedJobIndex: number;
+  userBookings: Booking[];
+  userLocation: UserLocationState;
+  startMic: () => void;
+  stopMic: () => void;
+  submitUtterance: (text: string) => Promise<void>;
+  stopSpeakingNow: () => void;
+  repeatLast: () => void;
+  cancelPending: () => void;
+  confirmPending: () => void;
+  rejectPending: () => void;
+  registerFormBridge: (handler: FormBridgeHandler | null) => void;
+}
+
+export const AssistantContext = createContext<AssistantContextValue | null>(null);
+
+export function useAssistant(): AssistantContextValue {
+  const ctx = useContext(AssistantContext);
+  if (!ctx) {
+    throw new Error('useAssistant must be used inside AssistantProvider');
+  }
+  return ctx;
+}

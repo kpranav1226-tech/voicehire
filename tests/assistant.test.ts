@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { DEMO_JOBS, DEMO_BOOKINGS } from '../src/data/demo.ts';
+import { planAssistantResponse, type AssistantDecisionContext } from '../src/assistant/intelligence.ts';
+import { computeJobDistanceKm, haversineKm, LOCALITY_COORDS } from '../src/engine/location.ts';
+
+function makeContext(overrides: Partial<AssistantDecisionContext> = {}): AssistantDecisionContext {
+  return {
+    route: '/',
+    currentLanguage: 'english',
+    currentUser: { id: 'w1', role: 'worker', name: 'Ramesh Kumar' },
+    hasActiveFormBridge: false,
+    activeJobs: DEMO_JOBS,
+    focusedJobIndex: 0,
+    userBookings: DEMO_BOOKINGS,
+    searchContext: {},
+    pendingProposal: null,
+    pendingConfirmation: null,
+    ...overrides,
+  };
+}
+
+test('assistant intelligence handles navigation, website FAQ, and multi-turn proposals', () => {
+  const faq = planAssistantResponse('How can I find jobs?', makeContext());
+  assert.ok(faq.replyText.includes('Find Work'));
+  assert.equal(faq.nextProposal?.path, '/find-work');
+
+  const followYes = planAssistantResponse('Yes', makeContext({ pendingProposal: faq.nextProposal }));
+  assert.equal(followYes.action.type, 'accept_proposal');
+
+  assert.equal(planAssistantResponse('Open my profile', makeContext()).action.type, 'navigate');
+  assert.equal(planAssistantResponse('Go back', makeContext()).action.type, 'go_back');
+  assert.equal(planAssistantResponse('Repeat what you said', makeContext()).action.type, 'repeat');
+  assert.equal(planAssistantResponse('Stop speaking', makeContext()).action.type, 'stop_speaking');
+  assert.ok(planAssistantResponse('What can you do?', makeContext()).replyText.includes('navigate'));
+  assert.ok(planAssistantResponse('How does VOICEHIRE work?', makeContext()).replyText.includes('Bookings'));
+});
+
+test('assistant intelligence handles job search, refinement, details, apply confirmation, and posted job editing', () => {
+  const search = planAssistantResponse('Show me painter jobs', makeContext());
+  assert.equal(search.action.type, 'search_jobs');
+  if (search.action.type === 'search_jobs') {
+    assert.equal(search.action.profession, 'painter');
+  }
+
+  // Multi-turn search refinement
+  const refine = planAssistantResponse(
+    'Only nearby',
+    makeContext({ searchContext: { profession: 'painter' } })
+  );
+  assert.equal(refine.action.type, 'search_nearby_gps');
+  if (refine.action.type === 'search_nearby_gps') {
+    assert.equal(refine.action.profession, 'painter');
+  }
+
+  // Job inspection & consequential apply confirmation
+  assert.equal(planAssistantResponse('Tell me about this job', makeContext()).action.type, 'read_job_details');
+  const apply = planAssistantResponse('Apply for this job', makeContext());
+  assert.equal(apply.action.type, 'propose_apply_job');
+  assert.equal(apply.nextConfirmation?.type, 'apply_job');
+
+  // Confirming pending apply executes confirm_pending
+  const confirmed = planAssistantResponse(
+    'Confirm',
+    makeContext({ pendingConfirmation: apply.nextConfirmation })
+  );
+  assert.equal(confirmed.action.type, 'confirm_pending');
+
+  // Customer posted job edit by ordinal ("Edit my second job")
+  const editSecond = planAssistantResponse('Edit my second job', makeContext());
+  assert.equal(editSecond.action.type, 'edit_posted_job');
+  if (editSecond.action.type === 'edit_posted_job') {
+    assert.equal(editSecond.action.index, 1);
+  }
+});
+
+test('assistant intelligence enforces profile permissions, confirmation, language switch, and form forwarding', () => {
+  // Guest cannot silently change profile location
+  const guestLoc = planAssistantResponse(
+    'Change my location to Tirupati',
+    makeContext({ currentUser: null })
+  );
+  assert.equal(guestLoc.action.type, 'none');
+  assert.equal(guestLoc.nextProposal?.path, '/profile');
+
+  // Authenticated user updates location directly
+  const authLoc = planAssistantResponse('Change my location to Tirupati', makeContext());
+  assert.equal(authLoc.action.type, 'update_location_direct');
+
+  // Name change requires confirmation
+  const nameChange = planAssistantResponse('Change my name to Pranav', makeContext());
+  assert.equal(nameChange.action.type, 'propose_update_name');
+  assert.equal(nameChange.nextConfirmation?.type, 'update_profile_name');
+
+  // Language switching
+  const lang = planAssistantResponse('Change my language to Telugu', makeContext());
+  assert.equal(lang.action.type, 'switch_language');
+  if (lang.action.type === 'switch_language') {
+    assert.equal(lang.action.language, 'telugu');
+  }
+
+  // Active form forwarding on /hire/post-job
+  const formUpdate = planAssistantResponse(
+    'Change the budget to 5000',
+    makeContext({ route: '/hire/post-job', hasActiveFormBridge: true })
+  );
+  assert.equal(formUpdate.action.type, 'forward_to_form');
+});
+
+test('location engine calculates real Haversine distance and never fakes denied GPS', () => {
+  const distChittoorToTirupati = haversineKm(
+    LOCALITY_COORDS['chittoor town'],
+    LOCALITY_COORDS.tirupati
+  );
+  assert.ok(distChittoorToTirupati > 45 && distChittoorToTirupati < 70);
+
+  // Denied GPS returns null distance
+  assert.equal(
+    computeJobDistanceKm({ status: 'denied', source: 'none' }, DEMO_JOBS[0]),
+    null
+  );
+
+  // Manual locality computes real distance
+  const d = computeJobDistanceKm(
+    { status: 'manual', source: 'manual', locality: 'Chittoor Town' },
+    DEMO_JOBS[3] // Kuppam
+  );
+  assert.ok(d !== null && d > 80);
+});

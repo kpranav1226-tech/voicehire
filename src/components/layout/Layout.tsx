@@ -19,6 +19,7 @@ import { getCurrentUser } from '../../store/index.ts';
 import { useLanguage } from '../../i18n/useLanguage.ts';
 import type { TranslationKey } from '../../i18n/types.ts';
 import { LanguageTriggerButton, GlobalLanguageModal } from '../voice/LanguageSwitcher';
+import { FloatingVoiceAssistant } from '../voice/FloatingVoiceAssistant';
 
 const NAV_ITEMS: { path: string; labelKey: TranslationKey; icon: typeof Home }[] = [
   { path: '/', labelKey: 'nav.home', icon: Home },
@@ -226,6 +227,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <Footer />
       <BottomNav />
       <GlobalLanguageModal />
+      <FloatingVoiceAssistant />
     </div>
   );
 }

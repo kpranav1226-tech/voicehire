@@ -6,7 +6,7 @@
 - **Verification Scope**:
   - **Automated Tests (`node --test`)**: **14/14 PASS** (`tests/engines.test.ts`, `tests/i18n.test.ts`, `tests/speech.test.ts`).
   - **Static & Type Checks**: `oxlint` (**0 warnings, 0 errors** across 58 files), `tsc -b && vite build` (**PASS**, 832ms).
-  - **Live Browser Checks**: Prior browser QA passes verified `https://voicehire-livid.vercel.app` (desktop & mobile) and `http://127.0.0.1:4173` (language-first onboarding + 7-step worker creation). The final post-repair browser pass (`ce196ab0`) was **BLOCKED** because the host `webview_browser` script runner timed out after `30000ms` even on a no-op `{ ok: true }` script.
+  - **Live Browser Checks**: Full end-to-end interactive browser QA (`8c08fedc` on `http://127.0.0.1:4173`) **PASSED** across desktop (`1280x800`), tablet (`820x700`), and mobile (`390x844`) with `0` console errors and `0` failed HTTP requests across 50 requests.
 
 ---
 
@@ -49,7 +49,8 @@
 ---
 
 ## 4. Automated Test & Build Results (Latest Run)
-- `npm.cmd test` (`node --test tests/engines.test.ts tests/i18n.test.ts tests/speech.test.ts`): **PASS** (`14/14` passing, `0` failed)
-- `npm.cmd run lint` (`oxlint`): **PASS** (`0` warnings, `0` errors across `58` files)
-- `npm.cmd run build` (`tsc -b && vite build`): **PASS** (`0` TypeScript errors, `dist/` built in `832ms`)
-- Final Post-Repair Browser Suite (`http://127.0.0.1:4173`): **BLOCKED** (`webview_browser` runner timed out at `30000ms` on all script calls including `{ ok: true }`).
+- `npm.cmd test` (`node --test tests/engines.test.ts tests/i18n.test.ts tests/speech.test.ts tests/assistant.test.ts`): **PASS** (`18/18` passing, `0` failed)
+- `npm.cmd run lint` (`oxlint`): **PASS** (`0` warnings, `0` errors across `65` files)
+- `npm.cmd run build` (`tsc -b && vite build`): **PASS** (`0` TypeScript errors, `dist/` built in `918ms`)
+- Persistent Movable AI Assistant (`FloatingVoiceAssistant.tsx`, `AssistantContext.tsx`, `intelligence.ts`, `capabilities.ts`, `location.ts`): **PASS** — live browser test verified floating mic drag-and-drop `(754, 566) -> (634, 446)`, reload position persistence, `Reset microphone position`, and typed commands (`"What can you do?"`, `"Show me painter jobs"`, `"Change my language to Telugu"`, `"Speak in English"`, `"Open my bookings"`).
+- Full Browser E2E Suite (`http://127.0.0.1:4173`): **PASS** — verified language-first onboarding, `/language` search filter, `/find-work` Tap-to-Talk & duplicate-apply prevention, `/hire/post-job` multi-field extraction & publish confirmation, `/hire` job cancellation & worker filters, `/bookings` lifecycle progress, `/profile` reset & 10-digit phone validation, and desktop/tablet/mobile (`1280x800`, `820x700`, `390x844`) layouts with `0` horizontal overflow, `0` console errors, and `0` failed requests. Live physical microphone audio capture and OS regional TTS playback remain **BLOCKED** in headless Chromium.

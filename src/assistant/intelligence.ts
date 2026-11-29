@@ -1,0 +1,378 @@
+// ============================================================
+// VoiceHire — Modular Context-Aware AI Intelligence Layer
+// Uses local capability registry & NLU rules by default (zero
+// API keys), while allowing an external AI provider later.
+// ============================================================
+
+import type { Availability, Booking, Job, Language, Profession } from '../types/index.ts';
+import { BOOKING_STATUS_LABELS, PROFESSION_LABELS } from '../types/index.ts';
+import { WEBSITE_KNOWLEDGE_BASE } from './capabilities.ts';
+import { parseLanguageCommand } from '../engine/languageCommands.ts';
+import { parseCustomerJobSpeech, parseWorkerJobSearchSpeech, parseWorkerProfileSpeech, parseSpokenNumber } from '../engine/speechParser.ts';
+import { parseAvailabilityChoice, parseConfirmIntent, parseNameAnswer } from '../engine/onboarding.ts';
+import type { CurrentUser } from '../store/index.ts';
+
+export type PendingProposal =
+  | { type: 'navigate'; path: string; label: string };
+
+export type PendingConfirmation =
+  | { type: 'apply_job'; job: Job }
+  | { type: 'cancel_job'; job: Job }
+  | { type: 'cancel_booking'; booking: Booking }
+  | { type: 'update_profile_name'; newName: string }
+  | { type: 'update_availability'; availability: Availability }
+  | { type: 'submit_active_form' };
+
+export interface AssistantSearchContext {
+  profession?: Profession | '';
+  location?: string;
+  nearbyOnly?: boolean;
+}
+
+export interface AssistantDecisionContext {
+  route: string;
+  currentLanguage: Language;
+  currentUser: CurrentUser | null;
+  hasActiveFormBridge: boolean;
+  activeJobs: Job[];
+  focusedJobIndex: number;
+  userBookings: Booking[];
+  searchContext: AssistantSearchContext;
+  pendingProposal: PendingProposal | null;
+  pendingConfirmation: PendingConfirmation | null;
+}
+
+export type AssistantAction =
+  | { type: 'none' }
+  | { type: 'stop_speaking' }
+  | { type: 'repeat' }
+  | { type: 'cancel_pending' }
+  | { type: 'confirm_pending' }
+  | { type: 'accept_proposal' }
+  | { type: 'navigate'; path: string }
+  | { type: 'go_back' }
+  | { type: 'switch_language'; language: Language }
+  | { type: 'search_jobs'; profession?: Profession | ''; location?: string; nearbyOnly?: boolean }
+  | { type: 'search_nearby_gps'; profession?: Profession | '' }
+  | { type: 'focus_job'; index: number }
+  | { type: 'read_job_details'; index: number }
+  | { type: 'read_job_salary'; index: number }
+  | { type: 'propose_apply_job'; job: Job }
+  | { type: 'show_posted_jobs' }
+  | { type: 'edit_posted_job'; index: number }
+  | { type: 'propose_cancel_job'; job: Job }
+  | { type: 'show_bookings' }
+  | { type: 'propose_cancel_booking'; booking: Booking }
+  | { type: 'update_location_direct'; location: string }
+  | { type: 'propose_update_name'; newName: string }
+  | { type: 'propose_update_availability'; availability: Availability }
+  | { type: 'forward_to_form'; utterance: string };
+
+export interface AssistantPlan {
+  replyText: string;
+  action: AssistantAction;
+  nextProposal?: PendingProposal | null;
+  nextConfirmation?: PendingConfirmation | null;
+  updatedSearchContext?: AssistantSearchContext;
+}
+
+function extractOrdinalIndex(lower: string): number | null {
+  if (/\b(first|1st|one)\b/.test(lower)) return 0;
+  if (/\b(second|2nd|two)\b/.test(lower)) return 1;
+  if (/\b(third|3rd|three)\b/.test(lower)) return 2;
+  if (/\b(fourth|4th|four)\b/.test(lower)) return 3;
+  return null;
+}
+
+/**
+ * Pure local intelligence planner interpreting natural user speech
+ * against real VoiceHire routes, jobs, bookings, and user permissions.
+ */
+export function planAssistantResponse(
+  rawUtterance: string,
+  ctx: AssistantDecisionContext
+): AssistantPlan {
+  const text = rawUtterance.trim();
+  if (!text) {
+    return { replyText: "I didn't hear anything. Tap the mic and try again.", action: { type: 'none' } };
+  }
+  const lower = text.toLowerCase();
+
+  // 1. Immediate playback / cancel controls
+  if (/^(?:stop|stop speaking|stop talking|quiet|mute|ఆపు|रुक जाओ)$/i.test(lower)) {
+    return { replyText: '', action: { type: 'stop_speaking' } };
+  }
+  if (/\b(repeat|say that again|repeat what you said)\b|మళ్ళీ చెప్పు|फिर से/i.test(lower)) {
+    return { replyText: '', action: { type: 'repeat' } };
+  }
+  if (/^(?:cancel|never mind|stop this|no thanks|రద్దు|रद्द)$/i.test(lower)) {
+    return {
+      replyText: 'Okay, cancelled.',
+      action: { type: 'cancel_pending' },
+      nextProposal: null,
+      nextConfirmation: null,
+    };
+  }
+
+  // 2. Pending confirmation or pending navigation proposal ("Yes" / "No")
+  const confirmIntent = parseConfirmIntent(lower);
+  if (ctx.pendingConfirmation) {
+    if (confirmIntent === 'confirm') {
+      return { replyText: '', action: { type: 'confirm_pending' } };
+    }
+    if (confirmIntent === 'edit' || /\bno\b/i.test(lower)) {
+      return {
+        replyText: 'Okay, I did not make that change.',
+        action: { type: 'cancel_pending' },
+        nextConfirmation: null,
+      };
+    }
+  }
+  if (ctx.pendingProposal && confirmIntent === 'confirm') {
+    return {
+      replyText: `Opening ${ctx.pendingProposal.label}.`,
+      action: { type: 'accept_proposal' },
+      nextProposal: null,
+    };
+  }
+
+  // 3. Language switching anywhere
+  if (
+    /\b(change|switch|speak|use)\b.*?\b(language|telugu|hindi|tamil|kannada|malayalam|bengali|marathi|gujarati|punjabi|odia|assamese|urdu|english)\b|మాట్లాడండి|बोलो|பேசுங்கள்|ಮಾತನಾಡಿ|बोला|બોલો|ਬੋਲੋ|اردو/i.test(
+      text
+    )
+  ) {
+    const langRes = parseLanguageCommand(text);
+    if (langRes.status === 'matched') {
+      return {
+        replyText: `Switching to ${langRes.language}.`,
+        action: { type: 'switch_language', language: langRes.language },
+      };
+    }
+    if (langRes.status === 'ambiguous') {
+      return {
+        replyText: 'I heard more than one language. Which language would you like?',
+        action: { type: 'none' },
+      };
+    }
+  }
+
+  // 4. Website knowledge & FAQ questions
+  for (const entry of WEBSITE_KNOWLEDGE_BASE) {
+    if (entry.patterns.some((rx) => rx.test(lower))) {
+      return {
+        replyText: entry.answer,
+        action: { type: 'none' },
+        nextProposal:
+          entry.suggestedRoute && entry.suggestedActionLabel
+            ? { type: 'navigate', path: entry.suggestedRoute, label: entry.suggestedActionLabel }
+            : null,
+      };
+    }
+  }
+
+  // 5. Context-aware form updates when user is on a form route (e.g. /hire/post-job)
+  if (
+    ctx.hasActiveFormBridge &&
+    (/\b(change|set|update)\s+(?:the\s+)?(?:budget|date|location|title|description)\b/i.test(lower) ||
+      /\bsubmit(?:\s+it)?\b/i.test(lower) ||
+      (ctx.route.startsWith('/hire/post-job') && parseSpokenNumber(lower) !== undefined && /\bbudget|rupees|rs\b/i.test(lower)))
+  ) {
+    return {
+      replyText: '',
+      action: { type: 'forward_to_form', utterance: text },
+    };
+  }
+
+  // 6. Profile updates ("Change my location to Tirupati", "Change my name to Pranav", "Change my availability")
+  const changeLocMatch = text.match(/\b(?:change|update|set)\s+(?:my\s+)?location\s+(?:to|as)\s+(.+)/i);
+  if (changeLocMatch || /\bi want to work in\s+([a-z\s]+)/i.test(lower)) {
+    const locSource = changeLocMatch ? changeLocMatch[1] : text;
+    const parsedLoc = parseWorkerProfileSpeech(`in ${locSource}`).location || locSource.replace(/[.!?]+$/, '').trim();
+    if (!ctx.currentUser) {
+      return {
+        replyText: 'Please sign in or create your profile first before saving a location. Would you like me to open Profile?',
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
+      };
+    }
+    return {
+      replyText: `Got it. I updated your profile location to ${parsedLoc}.`,
+      action: { type: 'update_location_direct', location: parsedLoc },
+    };
+  }
+
+  const changeNameMatch = text.match(/\b(?:change|update)\s+(?:my\s+)?name\s+(?:to|as)\s+(.+)/i);
+  if (changeNameMatch || /\bchange my name\b/i.test(lower)) {
+    if (!ctx.currentUser) {
+      return {
+        replyText: 'You need an active profile to change your name. Want me to open Profile?',
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
+      };
+    }
+    const newName = changeNameMatch ? parseNameAnswer(changeNameMatch[1]) : '';
+    if (!newName || newName.length < 2) {
+      return {
+        replyText: 'Sure — tell me the new name you want to use, like "Change my name to Pranav."',
+        action: { type: 'none' },
+      };
+    }
+    return {
+      replyText: `Should I update your profile name to ${newName}? Say confirm to save it.`,
+      action: { type: 'propose_update_name', newName },
+      nextConfirmation: { type: 'update_profile_name', newName },
+    };
+  }
+
+  if (/\b(?:change|update|set)\s+(?:my\s+)?availability\b/i.test(lower)) {
+    if (!ctx.currentUser || ctx.currentUser.role !== 'worker') {
+      return {
+        replyText: 'Availability is for worker profiles. Want me to open Profile so you can sign in as a worker?',
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
+      };
+    }
+    const avail = parseAvailabilityChoice(lower) ?? 'available';
+    return {
+      replyText: `Should I set your work availability to ${avail}? Say confirm to save.`,
+      action: { type: 'propose_update_availability', availability: avail },
+      nextConfirmation: { type: 'update_availability', availability: avail },
+    };
+  }
+
+  // 7. Job list navigation & follow-ups ("Next job", "Tell me about this job", "Apply for this job", "Edit my second job")
+  if (/\b(next job|next one|show the next job)\b/i.test(lower) && ctx.activeJobs.length > 0) {
+    const nextIdx = Math.min(ctx.focusedJobIndex + 1, ctx.activeJobs.length - 1);
+    return { replyText: '', action: { type: 'focus_job', index: nextIdx } };
+  }
+  if (/\b(previous job|last job|earlier job)\b/i.test(lower) && ctx.activeJobs.length > 0) {
+    const prevIdx = Math.max(ctx.focusedJobIndex - 1, 0);
+    return { replyText: '', action: { type: 'focus_job', index: prevIdx } };
+  }
+  if (/\b(tell me (?:more )?about this job|job details|more details)\b/i.test(lower) && ctx.activeJobs.length > 0) {
+    return { replyText: '', action: { type: 'read_job_details', index: ctx.focusedJobIndex } };
+  }
+  if (/\b(tell me the salary|what is the salary|payment|wage|how much)\b/i.test(lower) && ctx.activeJobs.length > 0) {
+    return { replyText: '', action: { type: 'read_job_salary', index: ctx.focusedJobIndex } };
+  }
+  if (/\b(apply for this job|apply now|accept this job|apply)\b/i.test(lower) && ctx.activeJobs.length > 0) {
+    const job = ctx.activeJobs[ctx.focusedJobIndex];
+    if (job) {
+      return {
+        replyText: `Before I submit your application, confirm you want to apply for ${job.title} in ${job.location}.`,
+        action: { type: 'propose_apply_job', job },
+        nextConfirmation: { type: 'apply_job', job },
+      };
+    }
+  }
+
+  // Edit / Cancel posted jobs
+  if (/\b(show|view|open)\s+(?:my\s+)?posted jobs\b/i.test(lower)) {
+    return { replyText: 'Showing posted jobs in Hire Workers.', action: { type: 'show_posted_jobs' } };
+  }
+  if (/\bedit\b.*\b(job|one)\b/i.test(lower)) {
+    const ord = extractOrdinalIndex(lower) ?? 0;
+    return { replyText: '', action: { type: 'edit_posted_job', index: ord } };
+  }
+  if (/\bcancel\b.*\bjob\b/i.test(lower)) {
+    const ord = extractOrdinalIndex(lower) ?? ctx.focusedJobIndex;
+    const job = ctx.activeJobs[ord];
+    if (!job) {
+      return { replyText: 'Open Hire Workers to pick which posted job you want to cancel.', action: { type: 'navigate', path: '/hire' } };
+    }
+    return {
+      replyText: `Are you sure you want to cancel "${job.title}"? Say confirm to cancel it.`,
+      action: { type: 'propose_cancel_job', job },
+      nextConfirmation: { type: 'cancel_job', job },
+    };
+  }
+
+  // Bookings & applications
+  if (/\b(what happened to my application|my applications|show my applications|open my bookings|show my bookings|my bookings)\b/i.test(lower)) {
+    return { replyText: '', action: { type: 'show_bookings' } };
+  }
+  if (/\bcancel\b.*\bbooking\b/i.test(lower)) {
+    const activeBooking = ctx.userBookings.find((b) => b.status !== 'completion_confirmed');
+    if (!activeBooking) {
+      return { replyText: "You don't have an active booking to cancel right now.", action: { type: 'none' } };
+    }
+    if (activeBooking.status !== 'worker_selected') {
+      return {
+        replyText: `Your current booking is in "${BOOKING_STATUS_LABELS[activeBooking.status]}" stage. Let me open Bookings so you can manage it.`,
+        action: { type: 'navigate', path: '/bookings' },
+      };
+    }
+    return {
+      replyText: 'Should I decline and reopen that booking? Say confirm to continue.',
+      action: { type: 'propose_cancel_booking', booking: activeBooking },
+      nextConfirmation: { type: 'cancel_booking', booking: activeBooking },
+    };
+  }
+
+  // 8. Nearby / Job search & multi-turn search refinement
+  if (/\b(jobs? near me|work near me|find (?:available )?jobs? near me)\b/i.test(lower)) {
+    const parsed = parseWorkerJobSearchSpeech(text);
+    return {
+      replyText: 'Let me check your location and find nearby open jobs.',
+      action: { type: 'search_nearby_gps', profession: parsed.profession },
+      updatedSearchContext: { profession: parsed.profession, nearbyOnly: true },
+    };
+  }
+  if (/\b(only nearby|nearby only|near me)\b/i.test(lower) && ctx.searchContext.profession) {
+    return {
+      replyText: `Refining your ${PROFESSION_LABELS[ctx.searchContext.profession]} search to nearby jobs.`,
+      action: { type: 'search_nearby_gps', profession: ctx.searchContext.profession },
+      updatedSearchContext: { ...ctx.searchContext, nearbyOnly: true },
+    };
+  }
+  if (/\b(show|find|i want to work|looking for)\b.*\b(jobs?|work|painter|electrician|plumber|carpenter|decorator|helper)\b/i.test(lower)) {
+    const parsed = parseWorkerJobSearchSpeech(text);
+    return {
+      replyText: '',
+      action: {
+        type: 'search_jobs',
+        profession: parsed.profession,
+        location: parsed.location,
+        nearbyOnly: false,
+      },
+      updatedSearchContext: { profession: parsed.profession, location: parsed.location },
+    };
+  }
+
+  // 9. Customer intent to post a job or hire
+  if (/\b(i want to post a job|post a job|i need to hire|need a painter|need an electrician|need a plumber|need a carpenter)\b/i.test(lower)) {
+    const jobParsed = parseCustomerJobSpeech(text);
+    if (jobParsed.category || jobParsed.location) {
+      return {
+        replyText: `Opening Post Job for ${jobParsed.category ? PROFESSION_LABELS[jobParsed.category] : 'your request'}.`,
+        action: { type: 'navigate', path: '/hire/post-job' },
+      };
+    }
+    return { replyText: 'Opening Post Job for you.', action: { type: 'navigate', path: '/hire/post-job' } };
+  }
+
+  // 10. Direct navigation commands
+  if (/^(?:go\s+back|back)$/i.test(lower)) {
+    return { replyText: 'Going back.', action: { type: 'go_back' } };
+  }
+  if (/\b(open (?:my )?profile|go to (?:my )?profile|go to (?:my )?dashboard|my dashboard)\b/i.test(lower)) {
+    return { replyText: 'Opening your profile and dashboard.', action: { type: 'navigate', path: '/profile' } };
+  }
+  if (/\b(open|go to)\s+(?:home|landing)\b/i.test(lower)) {
+    return { replyText: 'Going to Home.', action: { type: 'navigate', path: '/' } };
+  }
+  if (/\b(open|go to)\s+(?:language|settings)\b/i.test(lower)) {
+    return { replyText: 'Opening Language Settings.', action: { type: 'navigate', path: '/language' } };
+  }
+  if (/\b(i want to find a job|open find work|open jobs)\b/i.test(lower)) {
+    return { replyText: 'Opening Find Work.', action: { type: 'navigate', path: '/find-work' } };
+  }
+
+  // 11. Fallback
+  return {
+    replyText:
+      'I can help you search jobs, apply, post a job, update your profile, check bookings, or change language. Try saying "Show me painter jobs" or "Open my bookings."',
+    action: { type: 'none' },
+  };
+}

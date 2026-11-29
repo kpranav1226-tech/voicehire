@@ -3,7 +3,7 @@
 // Flow: Speak -> Transcript -> Extracted Details -> Preview -> Confirm & Publish -> Matches
 // ============================================================
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Mic, ArrowLeft, Check, Sparkles,
@@ -34,6 +34,7 @@ import {
 } from '../engine/fastFormExtractor.ts';
 import { speakInLanguage, stopSpeaking } from '../engine/tts.ts';
 import { formatJobPublishedSpeech, formatRupeesSpoken } from '../engine/conversationalFormatter.ts';
+import { useAssistant } from '../assistant/useAssistant.ts';
 
 type Step = 'speak' | 'details' | 'preview' | 'matches';
 
@@ -45,6 +46,7 @@ const CUSTOMER_VOICE_EXAMPLES = [
 
 export function PostJobPage() {
   const { language, t, tProfession, ttsEnabled } = useLanguage();
+  const { registerFormBridge } = useAssistant();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const preselectedWorkerId = searchParams.get('workerId');
@@ -175,6 +177,19 @@ export function PostJobPage() {
     setErrors(e);
     return Object.keys(e).length === 0;
   }
+
+  const bridgeHandlerRef = useRef<(text: string) => string | void>(() => {});
+  useEffect(() => {
+    bridgeHandlerRef.current = (utterance: string) => {
+      handleTapToTalkUtterance(utterance);
+      return 'Updated the job form.';
+    };
+  });
+
+  useEffect(() => {
+    registerFormBridge((utterance) => bridgeHandlerRef.current(utterance));
+    return () => registerFormBridge(null);
+  }, [registerFormBridge]);
 
   function handleVoiceTranscriptComplete(transcript: string) {
     const parsed = parseCustomerJobSpeech(transcript);
