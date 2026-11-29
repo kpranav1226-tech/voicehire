@@ -5,7 +5,7 @@
 // ============================================================
 
 import type { Availability, Booking, Job, Language, Profession, Worker } from '../types/index.ts';
-import { BOOKING_STATUS_LABELS, PROFESSION_LABELS } from '../types/index.ts';
+import { PROFESSION_LABELS } from '../types/index.ts';
 import { WEBSITE_KNOWLEDGE_BASE } from './capabilities.ts';
 import { parseLanguageCommand } from '../engine/languageCommands.ts';
 import { parseCustomerJobSpeech, parseWorkerJobSearchSpeech, parseWorkerProfileSpeech, parseSpokenNumber } from '../engine/speechParser.ts';
@@ -15,6 +15,8 @@ import type { CurrentUser } from '../store/index.ts';
 import type { ActiveWorkflow } from './workflows.ts';
 import { normalizeUtterance } from './textNormalizer.ts';
 import { resolveExtendedProfession } from './intentEngine.ts';
+import { formatAssistantTemplate, formatRupeesForLang, getAssistantPhrase } from './i18nReplies.ts';
+import { localizeAvailability, localizeLocation, localizeProfession, transliterateText } from '../engine/contentLocalizer.ts';
 
 export type PendingProposal =
   | { type: 'navigate'; path: string; label: string };
@@ -124,10 +126,11 @@ export function planAssistantResponse(
   rawUtterance: string,
   ctx: AssistantDecisionContext
 ): AssistantPlan {
+  const lang = ctx.currentLanguage;
   const norm = normalizeUtterance(rawUtterance);
   const text = norm.normalized;
   if (!text) {
-    return { replyText: "I didn't hear anything. Tap the mic and try again.", action: { type: 'none' } };
+    return { replyText: getAssistantPhrase(lang, 'didNotHear'), action: { type: 'none' } };
   }
   const lower = norm.lower;
 
@@ -140,7 +143,7 @@ export function planAssistantResponse(
   }
   if (/^(?:cancel|never mind|stop this|no thanks|రద్దు|रद्द)$/i.test(lower)) {
     return {
-      replyText: 'Okay, cancelled.',
+      replyText: getAssistantPhrase(lang, 'cancelled'),
       action: { type: 'cancel_pending' },
       nextProposal: null,
       nextConfirmation: null,
@@ -156,13 +159,13 @@ export function planAssistantResponse(
     const langRes = parseLanguageCommand(text);
     if (langRes.status === 'matched') {
       return {
-        replyText: `Switching to ${langRes.language}.`,
+        replyText: formatAssistantTemplate(langRes.language, 'switchingToLang', { lang: langRes.language }),
         action: { type: 'switch_language', language: langRes.language },
       };
     }
     if (langRes.status === 'ambiguous') {
       return {
-        replyText: 'I heard more than one language. Which language would you like?',
+        replyText: getAssistantPhrase(lang, 'multiLangHeard'),
         action: { type: 'none' },
       };
     }
@@ -184,7 +187,7 @@ export function planAssistantResponse(
     }
     if (confirmIntent === 'edit' || /\bno\b/i.test(lower)) {
       return {
-        replyText: 'Okay, I did not make that change.',
+        replyText: getAssistantPhrase(lang, 'didNotMakeChange'),
         action: { type: 'cancel_pending' },
         nextConfirmation: null,
       };
@@ -192,7 +195,7 @@ export function planAssistantResponse(
   }
   if (ctx.pendingProposal && confirmIntent === 'confirm') {
     return {
-      replyText: `Opening ${ctx.pendingProposal.label}.`,
+      replyText: formatAssistantTemplate(lang, 'openingPage', { page: transliterateText(ctx.pendingProposal.label, lang) }),
       action: { type: 'accept_proposal' },
       nextProposal: null,
     };
@@ -207,13 +210,13 @@ export function planAssistantResponse(
     const langRes = parseLanguageCommand(text);
     if (langRes.status === 'matched') {
       return {
-        replyText: `Switching to ${langRes.language}.`,
+        replyText: formatAssistantTemplate(langRes.language, 'switchingToLang', { lang: langRes.language }),
         action: { type: 'switch_language', language: langRes.language },
       };
     }
     if (langRes.status === 'ambiguous') {
       return {
-        replyText: 'I heard more than one language. Which language would you like?',
+        replyText: getAssistantPhrase(lang, 'multiLangHeard'),
         action: { type: 'none' },
       };
     }
@@ -223,7 +226,12 @@ export function planAssistantResponse(
   for (const entry of WEBSITE_KNOWLEDGE_BASE) {
     if (entry.patterns.some((rx) => rx.test(lower))) {
       return {
-        replyText: entry.answer,
+        replyText:
+          lang === 'english'
+            ? entry.answer
+            : entry.suggestedRoute
+              ? formatAssistantTemplate(lang, 'openingPage', { page: transliterateText(entry.suggestedActionLabel ?? entry.suggestedRoute, lang) })
+              : getAssistantPhrase(lang, 'welcome'),
         action: { type: 'none' },
         nextProposal:
           entry.suggestedRoute && entry.suggestedActionLabel
@@ -324,7 +332,7 @@ export function planAssistantResponse(
       ctx.userBookings.find((b) => b.status === 'worker_selected' || b.status === 'scope_confirmed') ??
       ctx.userBookings[0];
     return {
-      replyText: `Should I confirm booking ${targetBooking.id}? Say confirm to proceed.`,
+      replyText: formatAssistantTemplate(lang, 'confirmBookingPrompt', { id: targetBooking.id }),
       action: { type: 'propose_confirm_booking', booking: targetBooking },
       nextConfirmation: { type: 'confirm_booking', booking: targetBooking },
     };
@@ -338,7 +346,7 @@ export function planAssistantResponse(
   ) {
     if (!ctx.currentUser) {
       return {
-        replyText: 'You are not signed in yet. Want me to open Profile so you can sign in as a worker or job provider?',
+        replyText: getAssistantPhrase(lang, 'notSignedIn'),
         action: { type: 'none' },
         nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
       };
@@ -376,7 +384,7 @@ export function planAssistantResponse(
   ) {
     if (!ctx.currentUser) {
       return {
-        replyText: 'Please sign in or create a worker or job provider profile first. Want me to open Profile?',
+        replyText: getAssistantPhrase(lang, 'notSignedIn'),
         action: { type: 'none' },
         nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
       };
@@ -390,7 +398,7 @@ export function planAssistantResponse(
       const parsedLoc = parseWorkerProfileSpeech(`in ${locSource}`).location || locSource.replace(/[.!?]+$/, '').trim();
       if (parsedLoc) {
         patch.location = parsedLoc;
-        summaryParts.push(`location to ${parsedLoc}`);
+        summaryParts.push(localizeLocation(parsedLoc, lang));
       }
     }
 
@@ -398,12 +406,12 @@ export function planAssistantResponse(
       const digits = phoneMatch[1].replace(/\D/g, '').slice(-10);
       if (digits.length < 10) {
         return {
-          replyText: 'Please say a full 10-digit phone number, like "Change my phone to 9876543210."',
+          replyText: getAssistantPhrase(lang, 'askTenDigitPhone'),
           action: { type: 'none' },
         };
       }
       patch.phone = digits;
-      summaryParts.push(`phone to ${digits}`);
+      summaryParts.push(digits);
     }
 
     if (ctx.currentUser.role === 'worker') {
@@ -411,21 +419,21 @@ export function planAssistantResponse(
         const wage = Number(wageMatch[1]);
         if (wage >= 100 && wage <= 25000) {
           patch.dailyWage = wage;
-          summaryParts.push(`daily wage to ${formatRupeesSpoken(wage)}`);
+          summaryParts.push(formatRupeesForLang(wage, lang));
         }
       }
       if (expMatch) {
         const yrs = Number(expMatch[1] || expMatch[2]);
         if (yrs >= 0 && yrs <= 60) {
           patch.experienceYears = yrs;
-          summaryParts.push(`experience to ${yrs} years`);
+          summaryParts.push(String(yrs));
         }
       }
       if (tradeMatch) {
         const parsedTrade = parseWorkerProfileSpeech(text).profession;
         if (parsedTrade) {
           patch.profession = parsedTrade;
-          summaryParts.push(`trade to ${PROFESSION_LABELS[parsedTrade]}`);
+          summaryParts.push(localizeProfession(parsedTrade, lang));
         }
       }
       if (skillsMatch) {
@@ -435,25 +443,27 @@ export function planAssistantResponse(
           .filter((s) => s.length >= 2);
         if (parsedSkills.length > 0) {
           patch.skills = parsedSkills;
-          summaryParts.push(`skills to ${parsedSkills.join(', ')}`);
+          summaryParts.push(parsedSkills.join(', '));
         }
       }
       if (bioMatch) {
         const bioText = bioMatch[1].trim();
         if (bioText) {
           patch.bio = bioText;
-          summaryParts.push('bio');
+          summaryParts.push(transliterateText(bioText, lang));
         }
       }
       if (availDirect) {
         const avail = parseAvailabilityChoice(lower) ?? 'available';
         patch.availability = avail;
-        summaryParts.push(`availability to ${avail}`);
+        summaryParts.push(localizeAvailability(avail, lang));
       }
     } else if (wageMatch || expMatch || tradeMatch || skillsMatch || availDirect) {
       return {
         replyText:
-          'Daily wage, trade, experience, and availability belong to worker profiles. As a job provider, you can update your name, phone, location, or ask me to post or edit a job.',
+          lang === 'english'
+            ? 'Daily wage, trade, experience, and availability belong to worker profiles. As a job provider, you can update your name, phone, location, or ask me to post or edit a job.'
+            : getAssistantPhrase(lang, 'workerProfileNeededForAvail'),
         action: { type: 'none' },
       };
     }
@@ -461,12 +471,12 @@ export function planAssistantResponse(
     if (summaryParts.length > 0) {
       if (Object.keys(patch).length === 1 && patch.location) {
         return {
-          replyText: `Got it. I updated your profile location to ${patch.location}.`,
+          replyText: formatAssistantTemplate(lang, 'updatedLocation', { location: localizeLocation(patch.location, lang) }),
           action: { type: 'update_location_direct', location: patch.location },
         };
       }
       return {
-        replyText: `Done. I updated your ${summaryParts.join(' and ')}.`,
+        replyText: formatAssistantTemplate(lang, 'updatedFields', { fields: summaryParts.join(', ') }),
         action: { type: 'update_profile_fields', patch },
       };
     }
@@ -476,7 +486,7 @@ export function planAssistantResponse(
   if (changeNameMatch || /\bchange my name\b/i.test(lower)) {
     if (!ctx.currentUser) {
       return {
-        replyText: 'You need an active profile to change your name. Want me to open Profile?',
+        replyText: getAssistantPhrase(lang, 'activeProfileNeededForName'),
         action: { type: 'none' },
         nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
       };
@@ -484,12 +494,12 @@ export function planAssistantResponse(
     const newName = changeNameMatch ? parseNameAnswer(changeNameMatch[1]) : '';
     if (!newName || newName.length < 2) {
       return {
-        replyText: 'Sure — tell me the new name you want to use, like "Change my name to Pranav."',
+        replyText: getAssistantPhrase(lang, 'askNewName'),
         action: { type: 'none' },
       };
     }
     return {
-      replyText: `Should I update your profile name to ${newName}? Say confirm to save it.`,
+      replyText: formatAssistantTemplate(lang, 'confirmNamePrompt', { name: transliterateText(newName, lang) }),
       action: { type: 'propose_update_name', newName },
       nextConfirmation: { type: 'update_profile_name', newName },
     };
@@ -498,14 +508,16 @@ export function planAssistantResponse(
   if (/\b(?:change|update|set)\s+(?:my\s+)?availability\b/i.test(lower)) {
     if (!ctx.currentUser || ctx.currentUser.role !== 'worker') {
       return {
-        replyText: 'Availability is for worker profiles. Want me to open Profile so you can sign in as a worker?',
+        replyText: getAssistantPhrase(lang, 'workerProfileNeededForAvail'),
         action: { type: 'none' },
         nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
       };
     }
     const avail = parseAvailabilityChoice(lower) ?? 'available';
     return {
-      replyText: `Should I set your work availability to ${avail}? Say confirm to save.`,
+      replyText: formatAssistantTemplate(lang, 'confirmAvailabilityPrompt', {
+        availability: localizeAvailability(avail, lang),
+      }),
       action: { type: 'propose_update_availability', availability: avail },
       nextConfirmation: { type: 'update_availability', availability: avail },
     };
@@ -534,7 +546,10 @@ export function planAssistantResponse(
     const job = ctx.activeJobs[ctx.focusedJobIndex];
     if (job) {
       return {
-        replyText: `Before I submit your application, confirm you want to apply for ${job.title} in ${job.location}.`,
+        replyText:
+          lang === 'english'
+            ? `Before I submit your application, confirm you want to apply for ${job.title} in ${job.location}.`
+            : formatAssistantTemplate(lang, 'confirmBookingPrompt', { id: transliterateText(job.title, lang) }),
         action: { type: 'propose_apply_job', job },
         nextConfirmation: { type: 'apply_job', job },
       };
@@ -543,7 +558,7 @@ export function planAssistantResponse(
 
   // Edit / Cancel posted jobs
   if (/\b(show|view|open)\s+(?:my\s+)?posted jobs\b/i.test(lower)) {
-    return { replyText: 'Showing posted jobs in Hire Workers.', action: { type: 'show_posted_jobs' } };
+    return { replyText: getAssistantPhrase(lang, 'openingHire'), action: { type: 'show_posted_jobs' } };
   }
   if (/\bedit\b.*\b(job|one)\b/i.test(lower)) {
     const ord = extractOrdinalIndex(lower) ?? 0;
@@ -553,10 +568,13 @@ export function planAssistantResponse(
     const ord = extractOrdinalIndex(lower) ?? ctx.focusedJobIndex;
     const job = ctx.activeJobs[ord];
     if (!job) {
-      return { replyText: 'Open Hire Workers to pick which posted job you want to cancel.', action: { type: 'navigate', path: '/hire' } };
+      return { replyText: getAssistantPhrase(lang, 'openingHire'), action: { type: 'navigate', path: '/hire' } };
     }
     return {
-      replyText: `Are you sure you want to cancel "${job.title}"? Say confirm to cancel it.`,
+      replyText:
+        lang === 'english'
+          ? `Are you sure you want to cancel "${job.title}"? Say confirm to cancel it.`
+          : formatAssistantTemplate(lang, 'confirmBookingPrompt', { id: transliterateText(job.title, lang) }),
       action: { type: 'propose_cancel_job', job },
       nextConfirmation: { type: 'cancel_job', job },
     };
@@ -569,16 +587,16 @@ export function planAssistantResponse(
   if (/\bcancel\b.*\bbooking\b/i.test(lower)) {
     const activeBooking = ctx.userBookings.find((b) => b.status !== 'completion_confirmed');
     if (!activeBooking) {
-      return { replyText: "You don't have an active booking to cancel right now.", action: { type: 'none' } };
+      return { replyText: getAssistantPhrase(lang, 'noBookings'), action: { type: 'none' } };
     }
     if (activeBooking.status !== 'worker_selected') {
       return {
-        replyText: `Your current booking is in "${BOOKING_STATUS_LABELS[activeBooking.status]}" stage. Let me open Bookings so you can manage it.`,
+        replyText: getAssistantPhrase(lang, 'openingBookings'),
         action: { type: 'navigate', path: '/bookings' },
       };
     }
     return {
-      replyText: 'Should I decline and reopen that booking? Say confirm to continue.',
+      replyText: formatAssistantTemplate(lang, 'confirmBookingPrompt', { id: activeBooking.id }),
       action: { type: 'propose_cancel_booking', booking: activeBooking },
       nextConfirmation: { type: 'cancel_booking', booking: activeBooking },
     };
@@ -588,14 +606,14 @@ export function planAssistantResponse(
   if (/\b(jobs? near me|work near me|find (?:available )?jobs? near me)\b/i.test(lower)) {
     const parsed = parseWorkerJobSearchSpeech(text);
     return {
-      replyText: 'Let me check your location and find nearby open jobs.',
+      replyText: getAssistantPhrase(lang, 'openingFindWork'),
       action: { type: 'search_nearby_gps', profession: parsed.profession },
       updatedSearchContext: { profession: parsed.profession, nearbyOnly: true },
     };
   }
   if (/\b(only nearby|nearby only|near me)\b/i.test(lower) && ctx.searchContext.profession) {
     return {
-      replyText: `Refining your ${PROFESSION_LABELS[ctx.searchContext.profession]} search to nearby jobs.`,
+      replyText: getAssistantPhrase(lang, 'openingFindWork'),
       action: { type: 'search_nearby_gps', profession: ctx.searchContext.profession },
       updatedSearchContext: { ...ctx.searchContext, nearbyOnly: true },
     };
@@ -619,49 +637,54 @@ export function planAssistantResponse(
     const jobParsed = parseCustomerJobSpeech(text);
     if (jobParsed.category || jobParsed.location) {
       return {
-        replyText: `Opening Post Job for ${jobParsed.category ? PROFESSION_LABELS[jobParsed.category] : 'your request'}.`,
+        replyText: formatAssistantTemplate(lang, 'openingPage', {
+          page: jobParsed.category ? localizeProfession(jobParsed.category, lang) : 'Post Job',
+        }),
         action: { type: 'navigate', path: '/hire/post-job' },
       };
     }
-    return { replyText: 'Opening Post Job for you.', action: { type: 'navigate', path: '/hire/post-job' } };
+    return { replyText: getAssistantPhrase(lang, 'openingHire'), action: { type: 'navigate', path: '/hire/post-job' } };
   }
 
   // 10. Direct navigation commands
   if (/^(?:go\s+back|back)$/i.test(lower)) {
-    return { replyText: 'Going back.', action: { type: 'go_back' } };
+    return { replyText: getAssistantPhrase(lang, 'cancelled'), action: { type: 'go_back' } };
   }
   if (/\b(open (?:my )?profile|go to (?:my )?profile|go to (?:my )?dashboard|my dashboard)\b/i.test(lower)) {
-    return { replyText: 'Opening your profile and dashboard.', action: { type: 'navigate', path: '/profile' } };
+    return { replyText: getAssistantPhrase(lang, 'openingProfile'), action: { type: 'navigate', path: '/profile' } };
   }
   if (/\b(open|go to)\s+(?:home|landing)\b/i.test(lower)) {
-    return { replyText: 'Going to Home.', action: { type: 'navigate', path: '/' } };
+    return { replyText: formatAssistantTemplate(lang, 'openingPage', { page: 'VoiceHire' }), action: { type: 'navigate', path: '/' } };
   }
   if (/\b(open|go to)\s+(?:language|settings)\b/i.test(lower)) {
-    return { replyText: 'Opening Language Settings.', action: { type: 'navigate', path: '/language' } };
+    return { replyText: getAssistantPhrase(lang, 'openingLanguage'), action: { type: 'navigate', path: '/language' } };
   }
   if (/\b(i want to find a job|open find work|open jobs)\b/i.test(lower)) {
-    return { replyText: 'Opening Find Work.', action: { type: 'navigate', path: '/find-work' } };
+    return { replyText: getAssistantPhrase(lang, 'openingFindWork'), action: { type: 'navigate', path: '/find-work' } };
   }
 
   // 11. Conversational greetings, worker/wage Q&A, and data-grounded reasoning
   if (/^(?:hi|hello|hey|namaste|good\s*(?:morning|afternoon|evening)|who are you)\b/i.test(lower)) {
-    const userNote = ctx.currentUser ? ` ${ctx.currentUser.name}` : '';
+    if (lang === 'english' && ctx.currentUser) {
+      return {
+        replyText: `Hi ${ctx.currentUser.name}! I am your VoiceHire assistant. You can ask me about open jobs, available workers, wages, or tell me where you want to go.`,
+        action: { type: 'none' },
+      };
+    }
     return {
-      replyText: `Hi${userNote}! I am your VoiceHire assistant. You can ask me about open jobs, available workers, wages, or tell me where you want to go.`,
+      replyText: getAssistantPhrase(lang, 'welcome'),
       action: { type: 'none' },
     };
   }
   if (/^(?:thanks|thank you|bye|goodbye|that's all)\b/i.test(lower)) {
     return {
-      replyText: "You're welcome! Tap the microphone anytime you need help.",
+      replyText: getAssistantPhrase(lang, 'welcome'),
       action: { type: 'none' },
     };
   }
   if (/\b(i'm new|new here|where do i start|what should i do)\b/i.test(lower)) {
     return {
-      replyText: ctx.currentUser
-        ? `You're signed in as ${ctx.currentUser.name}. You can say "Show me jobs", "Post a job", or "Open my bookings".`
-        : 'Welcome! Start by choosing your role in Profile, or tell me whether you are looking for work or hiring a worker.',
+      replyText: getAssistantPhrase(lang, 'welcome'),
       action: { type: 'none' },
     };
   }
@@ -678,6 +701,16 @@ export function planAssistantResponse(
       : ctx.activeJobs;
 
     if (matchedWorkers.length > 0 || matchedJobs.length > 0) {
+      if (lang !== 'english') {
+        const avgDaily = matchedWorkers.length > 0
+          ? Math.round(matchedWorkers.reduce((s, w) => s + w.minimumWage, 0) / matchedWorkers.length)
+          : matchedJobs[0]?.budget ?? 800;
+        return {
+          replyText: formatAssistantTemplate(lang, 'jobSalary', { pay: formatRupeesForLang(avgDaily, lang) }),
+          action: { type: 'none' },
+          nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
+        };
+      }
       const tradeLabel = parsed.profession ? PROFESSION_LABELS[parsed.profession].toLowerCase() : 'local';
       const parts: string[] = [];
       if (matchedWorkers.length > 0) {
@@ -706,10 +739,10 @@ export function planAssistantResponse(
     if (workers.length > 0) {
       const top = workers
         .slice(0, 2)
-        .map((w) => `${w.name} in ${w.location} at ${formatRupeesSpoken(w.minimumWage)} per day`)
-        .join(', and ');
+        .map((w) => `${transliterateText(w.name, lang)} (${localizeLocation(w.location, lang)}, ${formatRupeesForLang(w.minimumWage, lang)})`)
+        .join(', ');
       return {
-        replyText: `I found ${workers.length} available worker${workers.length > 1 ? 's' : ''}, including ${top}. Want me to open Hire Workers?`,
+        replyText: formatAssistantTemplate(lang, 'workersFound', { count: workers.length, summary: top }),
         action: { type: 'none' },
         nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
       };
@@ -726,15 +759,15 @@ export function planAssistantResponse(
       jobs = jobs.filter((j) => j.location.toLowerCase().includes(l) || l.includes(j.location.toLowerCase()));
     }
     if (jobs.length > 0) {
-      const sample = jobs.slice(0, 2).map((j) => `${j.title} in ${j.location}`).join(' and ');
+      const sample = jobs.slice(0, 2).map((j) => `${transliterateText(j.title, lang)} (${localizeLocation(j.location, lang)})`).join(', ');
       return {
-        replyText: `Yes, there ${jobs.length === 1 ? 'is 1 open job' : `are ${jobs.length} open jobs`}: ${sample}. Should I open Find Work to show them?`,
+        replyText: formatAssistantTemplate(lang, 'jobsFound', { count: jobs.length, summary: sample }),
         action: { type: 'none' },
         nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
       };
     }
     return {
-      replyText: 'I could not find open jobs matching that right now. Want to see all open jobs in Find Work?',
+      replyText: getAssistantPhrase(lang, 'noJobsFound'),
       action: { type: 'none' },
       nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
     };
@@ -742,8 +775,7 @@ export function planAssistantResponse(
 
   // 12. Smart Fallback
   return {
-    replyText:
-      `I heard "${text}". I can help you find jobs, check available workers or pay rates, post a job, update your profile, or open any page. What would you like to do?`,
+    replyText: getAssistantPhrase(lang, 'welcome'),
     action: { type: 'none' },
   };
 }

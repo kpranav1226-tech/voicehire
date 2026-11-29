@@ -36,14 +36,6 @@ import {
   requestBrowserGeolocation,
   type UserLocationState,
 } from '../engine/location.ts';
-import {
-  formatRupeesSpoken,
-  formatJobApplicationConfirmed,
-  formatJobCardSpoken,
-  formatJobDetailsSpoken,
-  formatJobSearchSummarySpeech,
-  formatSalarySpoken,
-} from '../engine/conversationalFormatter.ts';
 import { matchWorkersToJob } from '../engine/matching.ts';
 import {
   advanceWorkflow,
@@ -65,8 +57,23 @@ import {
   type AssistantUIState,
   type FormBridgeHandler,
 } from './useAssistant.ts';
-import { getAssistantPhrase, localizeAssistantReply } from './i18nReplies.ts';
-import { BOOKING_STATUS_LABELS, PROFESSION_LABELS, type Job, type Profession, type Worker } from '../types/index.ts';
+import {
+  formatAssistantTemplate,
+  formatDateForLang,
+  formatRupeesForLang,
+  getAssistantPhrase,
+  localizeAssistantReply,
+} from './i18nReplies.ts';
+import {
+  localizeAvailability,
+  localizeBookingStatus,
+  localizeJob,
+  localizeLocation,
+  localizeProfession,
+  localizeWorker,
+  transliterateText,
+} from '../engine/contentLocalizer.ts';
+import { PROFESSION_LABELS, type Job, type Profession, type Worker } from '../types/index.ts';
 
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
@@ -238,27 +245,29 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         const workerId = currentUser?.role === 'worker' ? currentUser.id : 'w1';
         const existing = getBookingsForWorker(workerId).some((b) => b.jobId === conf.job.id);
         if (existing) {
-          speakReply(`You have already applied for ${conf.job.title}. Opening Bookings.`);
+          const localizedJob = localizeJob(conf.job, language);
+          speakReply(formatAssistantTemplate(language, 'alreadyApplied', { title: localizedJob.title }));
           navigate('/bookings');
           return;
         }
         const booking = createBooking(conf.job.id, workerId, conf.job.customerId);
         selectWorkerForBooking(booking.id, workerId);
         acceptBooking(booking.id);
-        speakReply(formatJobApplicationConfirmed());
+        speakReply(getAssistantPhrase(language, 'applicationConfirmed'));
         return;
       }
 
       if (conf.type === 'cancel_job') {
         saveJob({ ...conf.job, status: 'cancelled' });
         setActiveJobs(getOpenJobs());
-        speakReply(`Done. I cancelled the job "${conf.job.title}".`);
+        const localizedJob = localizeJob(conf.job, language);
+        speakReply(formatAssistantTemplate(language, 'jobCancelled', { title: localizedJob.title }));
         return;
       }
 
       if (conf.type === 'cancel_booking') {
         transitionBooking(conf.booking.id, 'posted');
-        speakReply('Okay, I declined and reopened that booking.');
+        speakReply(getAssistantPhrase(language, 'bookingDeclined'));
         return;
       }
 
@@ -268,7 +277,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         } else if (conf.booking.status === 'scope_confirmed') {
           transitionBooking(conf.booking.id, 'booking_confirmed');
         }
-        speakReply(`Booking ${conf.booking.id} is confirmed! Opening Bookings.`);
+        speakReply(formatAssistantTemplate(language, 'bookingConfirmed', { id: conf.booking.id }));
         navigate('/bookings');
         return;
       }
@@ -282,7 +291,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           const c = getCustomers().find((x) => x.id === currentUser.id);
           if (c) saveCustomer({ ...c, name: conf.newName });
         }
-        speakReply(`Done. Your profile name is now ${conf.newName}.`);
+        speakReply(formatAssistantTemplate(language, 'profileNameUpdated', { name: transliterateText(conf.newName, language) }));
         return;
       }
 
@@ -290,11 +299,15 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         const w = getWorkerById(currentUser.id);
         if (w) {
           saveWorker({ ...w, availability: conf.availability });
-          speakReply(`Done. Your availability is now set to ${conf.availability}.`);
+          speakReply(
+            formatAssistantTemplate(language, 'availabilityUpdated', {
+              availability: localizeAvailability(conf.availability, language),
+            })
+          );
         }
       }
     },
-    [navigate, speakReply]
+    [language, navigate, speakReply]
   );
 
   const confirmPending = useCallback(() => {
@@ -308,15 +321,15 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       const prop = pendingProposal;
       setPendingProposal(null);
       navigate(prop.path);
-      speakReply(`Opening ${prop.label}.`);
+      speakReply(formatAssistantTemplate(language, 'openingPage', { page: transliterateText(prop.label, language) }));
     }
-  }, [executeConfirmedAction, navigate, pendingConfirmation, pendingProposal, speakReply]);
+  }, [executeConfirmedAction, language, navigate, pendingConfirmation, pendingProposal, speakReply]);
 
   const rejectPending = useCallback(() => {
     setPendingConfirmation(null);
     setPendingProposal(null);
-    speakReply('Okay, cancelled.');
-  }, [speakReply]);
+    speakReply(getAssistantPhrase(language, 'cancelled'));
+  }, [language, speakReply]);
 
   const submitUtterance = useCallback(
     async (rawText: string, fromVoice = false) => {
@@ -390,6 +403,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
                   location: d.locality,
                   minimumWage: Number(d.wage) || 800,
                   availability: d.availability,
+                  sourceLanguage: language,
                 }
               : {
                   id: `w_${Date.now()}`,
@@ -407,6 +421,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
                   rating: 5.0,
                   totalJobs: 0,
                   joinedDate: new Date().toISOString().split('T')[0],
+                  sourceLanguage: language,
                   isDemo: false,
                 };
             saveWorker(workerRecord);
@@ -417,9 +432,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             }
             navigate('/profile');
             replyWithVoice(
-              existing
-                ? `Updated your existing worker profile for ${workerRecord.name} and opened your dashboard.`
-                : `Your worker profile for ${workerRecord.name} is saved! Opening your dashboard.`
+              formatAssistantTemplate(language, existing ? 'workerUpdated' : 'workerSaved', {
+                name: transliterateText(workerRecord.name, language),
+              })
             );
             return;
           }
@@ -428,12 +443,13 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             const d = res.completedAction.draft;
             const existing = getCustomers().find((c) => c.phone === d.phone);
             const customerRecord = existing
-              ? { ...existing, name: d.name, location: d.location }
+              ? { ...existing, name: d.name, location: d.location, sourceLanguage: language }
               : {
                   id: `c_${Date.now()}`,
                   name: d.name,
                   phone: d.phone,
                   location: d.location,
+                  sourceLanguage: language,
                   isDemo: false,
                 };
             saveCustomer(customerRecord);
@@ -443,7 +459,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             }
             navigate('/profile');
             replyWithVoice(
-              `Customer profile for ${customerRecord.name} is saved! Opening your profile.`
+              formatAssistantTemplate(language, 'customerSaved', {
+                name: transliterateText(customerRecord.name, language),
+              })
             );
             return;
           }
@@ -466,14 +484,20 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
               requirements: d.requirements,
               status: 'open',
               createdAt: new Date().toISOString().split('T')[0],
+              sourceLanguage: language,
               isDemo: false,
             };
             saveJob(newJob);
             setActiveJobs(getOpenJobs());
             const matches = matchWorkersToJob(newJob, getWorkers());
             navigate('/hire');
+            const localizedJob = localizeJob(newJob, language);
             replyWithVoice(
-              `Published your job "${newJob.title}" for ${formatRupeesSpoken(newJob.budget)}. Found ${matches.length} matching local worker${matches.length === 1 ? '' : 's'}.`
+              formatAssistantTemplate(language, 'jobPublished', {
+                title: localizedJob.title,
+                budget: formatRupeesForLang(newJob.budget, language),
+                count: matches.length,
+              })
             );
           }
         };
@@ -486,13 +510,13 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           }
 
           case 'start_customer_registration': {
-            const wf = createEmptyCustomerWorkflow();
+            const wf = createEmptyCustomerWorkflow(language);
             handleWorkflowResult(advanceWorkflow(wf, act.utterance));
             break;
           }
 
           case 'start_job_posting': {
-            const wf = createEmptyJobWorkflow();
+            const wf = createEmptyJobWorkflow(language);
             handleWorkflowResult(advanceWorkflow(wf, act.utterance));
             break;
           }
@@ -528,18 +552,31 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             navigate('/hire');
 
             if (list.length === 0) {
-              replyWithVoice('I could not find matching workers right now. You can browse all workers on Hire Workers.');
+              replyWithVoice(getAssistantPhrase(language, 'noWorkersFound'));
             } else {
               const names = list
                 .slice(0, 3)
-                .map((w) => `${w.name}, ${PROFESSION_LABELS[w.profession]} in ${w.location}, ${formatRupeesSpoken(w.minimumWage)} per day`)
+                .map((raw) => {
+                  const w = localizeWorker(raw, language);
+                  return `${w.name}, ${localizeProfession(w.profession, language)} (${w.location}, ${formatRupeesForLang(w.minimumWage, language)})`;
+                })
                 .join('; ');
-              const prefix = usedNearbyFallback
-                ? `No exact match in ${act.location}, so I checked nearby Chittoor District and found ${list.length} worker${list.length > 1 ? 's' : ''}`
-                : `I found ${list.length} worker${list.length > 1 ? 's' : ''}`;
-              replyWithVoice(
-                `${prefix}: ${names}. Say "next worker" or "tell me about this worker" for more.`
-              );
+              if (usedNearbyFallback) {
+                replyWithVoice(
+                  formatAssistantTemplate(language, 'workersNearbyFallback', {
+                    location: localizeLocation(act.location ?? '', language),
+                    count: list.length,
+                    summary: names,
+                  })
+                );
+              } else {
+                replyWithVoice(
+                  formatAssistantTemplate(language, 'workersFound', {
+                    count: list.length,
+                    summary: names,
+                  })
+                );
+              }
             }
             break;
           }
@@ -550,33 +587,59 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             );
             navigate('/bookings');
             if (completed.length === 0) {
-              replyWithVoice('You do not have any completed jobs yet. Opening Bookings.');
+              replyWithVoice(getAssistantPhrase(language, 'noCompletedJobs'));
             } else {
               const titles = completed
                 .slice(0, 3)
-                .map((b) => getJobById(b.jobId)?.title ?? b.id)
+                .map((b) => {
+                  const j = getJobById(b.jobId);
+                  return j ? localizeJob(j, language).title : b.id;
+                })
                 .join(', ');
-              replyWithVoice(`You have ${completed.length} completed job${completed.length > 1 ? 's' : ''}: ${titles}.`);
+              replyWithVoice(
+                formatAssistantTemplate(language, 'completedJobsCount', {
+                  count: completed.length,
+                  titles,
+                })
+              );
             }
             break;
           }
 
           case 'focus_worker': {
-            const w = activeWorkers[act.index];
-            if (w) {
+            const raw = activeWorkers[act.index];
+            if (raw) {
+              const w = localizeWorker(raw, language);
               setFocusedWorkerIndex(act.index);
               replyWithVoice(
-                `Worker ${act.index + 1}: ${w.name}, ${PROFESSION_LABELS[w.profession]} in ${w.location}, ${w.yearsExperience} years experience, ${formatRupeesSpoken(w.minimumWage)} per day, currently ${w.availability}.`
+                formatAssistantTemplate(language, 'workerFocus', {
+                  index: act.index + 1,
+                  name: w.name,
+                  trade: localizeProfession(w.profession, language),
+                  location: w.location,
+                  experience: w.yearsExperience,
+                  wage: formatRupeesForLang(w.minimumWage, language),
+                  availability: localizeAvailability(w.availability, language),
+                })
               );
             }
             break;
           }
 
           case 'read_worker_details': {
-            const w = activeWorkers[act.index];
-            if (w) {
+            const raw = activeWorkers[act.index];
+            if (raw) {
+              const w = localizeWorker(raw, language);
               replyWithVoice(
-                `${w.name} is a ${PROFESSION_LABELS[w.profession]} in ${w.location} with ${w.yearsExperience} years of experience. Skills: ${w.skills.join(', ')}. Daily rate: ${formatRupeesSpoken(w.minimumWage)}. Status: ${w.availability}.`
+                formatAssistantTemplate(language, 'workerDetails', {
+                  name: w.name,
+                  trade: localizeProfession(w.profession, language),
+                  location: w.location,
+                  experience: w.yearsExperience,
+                  skills: w.skills.join(', '),
+                  wage: formatRupeesForLang(w.minimumWage, language),
+                  availability: localizeAvailability(w.availability, language),
+                })
               );
             }
             break;
@@ -646,13 +709,23 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             setActiveJobs(matches);
             setFocusedJobIndex(0);
             navigate('/find-work');
-            const dist = computeJobDistanceKm(userLocation, matches[0]);
-            speakReply(
-              formatJobSearchSummarySpeech(matches, {
-                locationLabel: act.location || undefined,
-                firstJobDistanceKm: dist,
-              })
-            );
+            if (matches.length === 0) {
+              speakReply(getAssistantPhrase(language, 'noJobsFound'));
+            } else {
+              const summary = matches
+                .slice(0, 3)
+                .map((raw) => {
+                  const j = localizeJob(raw, language);
+                  return `${j.title} (${j.location}, ${formatRupeesForLang(j.budget, language)})`;
+                })
+                .join('; ');
+              speakReply(
+                formatAssistantTemplate(language, 'jobsFound', {
+                  count: matches.length,
+                  summary,
+                })
+              );
+            }
             break;
           }
 
@@ -673,39 +746,62 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
               setActiveJobs(matches);
               setFocusedJobIndex(0);
               navigate('/find-work');
-              const firstDist = matches[0] ? computeJobDistanceKm(geo, matches[0]) : null;
-              speakReply(
-                formatJobSearchSummarySpeech(matches, {
-                  locationLabel: 'your location',
-                  firstJobDistanceKm: firstDist,
-                })
-              );
+              if (matches.length === 0) {
+                speakReply(getAssistantPhrase(language, 'noJobsFound'));
+              } else {
+                const summary = matches
+                  .slice(0, 3)
+                  .map((raw) => {
+                    const j = localizeJob(raw, language);
+                    return `${j.title} (${j.location}, ${formatRupeesForLang(j.budget, language)})`;
+                  })
+                  .join('; ');
+                speakReply(
+                  formatAssistantTemplate(language, 'jobsFound', {
+                    count: matches.length,
+                    summary,
+                  })
+                );
+              }
             } else {
               setActiveJobs(matches);
               setFocusedJobIndex(0);
-              speakReply(
-                geo.error ??
-                  'I could not access GPS location. Tell me your town, like Chittoor or Tirupati, and I will search there.'
-              );
+              speakReply(getAssistantPhrase(language, 'gpsUnavailable'));
             }
             break;
           }
 
           case 'focus_job': {
-            const job = activeJobs[act.index];
-            if (job) {
+            const raw = activeJobs[act.index];
+            if (raw) {
+              const job = localizeJob(raw, language);
               setFocusedJobIndex(act.index);
-              const dist = computeJobDistanceKm(userLocation, job);
-              speakReply(formatJobCardSpoken(job, { distanceKm: dist, includeFollowUp: true }));
+              speakReply(
+                formatAssistantTemplate(language, 'jobCard', {
+                  trade: localizeProfession(job.category, language),
+                  location: job.location,
+                  date: formatDateForLang(job.preferredDate, language),
+                  pay: formatRupeesForLang(job.budget, language),
+                })
+              );
             }
             break;
           }
 
           case 'read_job_details': {
-            const job = activeJobs[act.index];
-            if (job) {
-              const dist = computeJobDistanceKm(userLocation, job);
-              speakReply(formatJobDetailsSpoken(job, dist));
+            const raw = activeJobs[act.index];
+            if (raw) {
+              const job = localizeJob(raw, language);
+              speakReply(
+                formatAssistantTemplate(language, 'jobDetails', {
+                  title: job.title,
+                  trade: localizeProfession(job.category, language),
+                  location: job.location,
+                  date: formatDateForLang(job.preferredDate, language),
+                  pay: formatRupeesForLang(job.budget, language),
+                  description: job.description,
+                })
+              );
             }
             break;
           }
@@ -713,7 +809,11 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           case 'read_job_salary': {
             const job = activeJobs[act.index];
             if (job) {
-              speakReply(formatSalarySpoken(job));
+              speakReply(
+                formatAssistantTemplate(language, 'jobSalary', {
+                  pay: formatRupeesForLang(job.budget, language),
+                })
+              );
             }
             break;
           }
@@ -729,8 +829,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             navigate('/hire');
             speakReply(
               allJobs.length > 0
-                ? `Showing ${allJobs.length} posted jobs. You can say "Edit my second job" or "Cancel my job".`
-                : 'No posted jobs yet.'
+                ? formatAssistantTemplate(language, 'postedJobsCount', { count: allJobs.length })
+                : getAssistantPhrase(language, 'noPostedJobs')
             );
             break;
           }
@@ -739,10 +839,11 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             const pool = activeJobs.length > 0 ? activeJobs : getJobs();
             const target = pool[act.index];
             if (!target) {
-              speakReply('I could not find that job number in the current list.');
+              speakReply(getAssistantPhrase(language, 'jobNumberNotFound'));
             } else {
+              const localized = localizeJob(target, language);
               navigate(`/hire/post-job?editJobId=${target.id}`);
-              speakReply(`Opening edit form for ${target.title}.`);
+              speakReply(formatAssistantTemplate(language, 'openingEditJob', { title: localized.title }));
             }
             break;
           }
@@ -757,12 +858,17 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           case 'show_bookings': {
             navigate('/bookings');
             if (userBookings.length === 0) {
-              speakReply('You do not have any bookings or applications yet.');
+              speakReply(getAssistantPhrase(language, 'noBookings'));
             } else {
               const latest = userBookings[0];
-              const job = getJobById(latest.jobId);
+              const rawJob = getJobById(latest.jobId);
+              const title = rawJob ? localizeJob(rawJob, language).title : latest.id;
               speakReply(
-                `You have ${userBookings.length} booking${userBookings.length > 1 ? 's' : ''}. Your latest one${job ? ` for ${job.title}` : ''} is currently "${BOOKING_STATUS_LABELS[latest.status]}".`
+                formatAssistantTemplate(language, 'bookingsCount', {
+                  count: userBookings.length,
+                  title,
+                  status: localizeBookingStatus(latest.status, language),
+                })
               );
             }
             break;
@@ -770,21 +876,34 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
           case 'read_profile': {
             if (!currentUser) {
-              replyWithVoice('You are not signed in yet.');
+              replyWithVoice(getAssistantPhrase(language, 'notSignedIn'));
               break;
             }
             if (currentUser.role === 'worker') {
-              const w = getWorkerById(currentUser.id);
-              if (w) {
+              const rawW = getWorkerById(currentUser.id);
+              if (rawW) {
+                const w = localizeWorker(rawW, language);
                 replyWithVoice(
-                  `You are signed in as worker ${w.name}, a ${w.profession} in ${w.location} with ${w.yearsExperience} years of experience, ${formatSalarySpoken({ budget: w.minimumWage, paymentType: 'per_day' })}, phone ${w.phone}, currently ${w.availability}.`
+                  formatAssistantTemplate(language, 'readWorkerProfile', {
+                    name: w.name,
+                    trade: localizeProfession(w.profession, language),
+                    location: w.location,
+                    experience: w.yearsExperience,
+                    wage: formatRupeesForLang(w.minimumWage, language),
+                    phone: w.phone,
+                    availability: localizeAvailability(w.availability, language),
+                  })
                 );
               }
             } else {
               const c = getCustomers().find((x) => x.id === currentUser.id);
               if (c) {
                 replyWithVoice(
-                  `You are signed in as job provider ${c.name} in ${c.location}, phone ${c.phone}.`
+                  formatAssistantTemplate(language, 'readCustomerProfile', {
+                    name: transliterateText(c.name, language),
+                    location: localizeLocation(c.location, language),
+                    phone: c.phone,
+                  })
                 );
               }
             }
@@ -877,7 +996,6 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       setLanguage,
       speakReply,
       stopSpeakingNow,
-      userLocation,
     ]
   );
 
@@ -1002,7 +1120,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         },
         cancelWorkflow: () => {
           setActiveWorkflow(null);
-          speakReply('Workflow cancelled.');
+          speakReply(getAssistantPhrase(language, 'workflowCancelled'));
         },
         registerFormBridge,
       }}

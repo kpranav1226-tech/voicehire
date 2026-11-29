@@ -23,12 +23,13 @@ import { createBooking, selectWorkerForBooking } from '../engine/booking.ts';
 import { PROFESSION_LABELS } from '../types/index.ts';
 import { LANGUAGE_REGISTRY } from '../i18n/languages.ts';
 import { useLanguage } from '../i18n/useLanguage.ts';
+import { localizeJob, localizeWorker } from '../engine/contentLocalizer.ts';
 import type { Profession, Worker, Job } from '../types/index.ts';
 
 const PROFESSIONS = Object.entries(PROFESSION_LABELS) as [Profession, string][];
 
 export function HireWorkersPage() {
-  const { t, tProfession } = useLanguage();
+  const { language, t, tProfession } = useLanguage();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -273,7 +274,9 @@ export function HireWorkersPage() {
               }
             />
           ) : (
-            jobs.map((job) => (
+            jobs.map((rawJob) => {
+              const job = localizeJob(rawJob, language);
+              return (
               <Card key={job.id} padding="md" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center shrink-0">
@@ -288,7 +291,7 @@ export function HireWorkersPage() {
                       {job.isDemo && <Badge>Demo</Badge>}
                     </div>
                     <p className="text-xs text-ink-500 tabular-nums">
-                      {PROFESSION_LABELS[job.category]} · {job.location} · Budget ₹{job.budget.toLocaleString('en-IN')} · {new Date(job.preferredDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                      {tProfession(job.category)} · {job.location} · ₹{job.budget.toLocaleString('en-IN')} · {new Date(job.preferredDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                     </p>
                   </div>
                 </div>
@@ -317,7 +320,8 @@ export function HireWorkersPage() {
                   </Button>
                 </div>
               </Card>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -343,8 +347,9 @@ export function HireWorkersPage() {
   );
 }
 
-function WorkerCard({ worker, onClick }: { worker: Worker; onClick: () => void }) {
-  const { t, tProfession } = useLanguage();
+function WorkerCard({ worker: rawWorker, onClick }: { worker: Worker; onClick: () => void }) {
+  const { language, t, tProfession } = useLanguage();
+  const worker = localizeWorker(rawWorker, language);
   return (
     <Card hover padding="md" onClick={onClick} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}>
       <div className="flex gap-3.5">
@@ -407,7 +412,9 @@ function WorkerCard({ worker, onClick }: { worker: Worker; onClick: () => void }
   );
 }
 
-function WorkerDetailModal({ worker, onClose }: { worker: Worker; onClose: () => void }) {
+function WorkerDetailModal({ worker: rawWorker, onClose }: { worker: Worker; onClose: () => void }) {
+  const { language, tProfession } = useLanguage();
+  const worker = localizeWorker(rawWorker, language);
   return (
     <Modal isOpen title="Worker Profile" onClose={onClose}>
       <div className="space-y-5">
@@ -420,7 +427,7 @@ function WorkerDetailModal({ worker, onClose }: { worker: Worker; onClose: () =>
               <h3 className="text-lg font-bold text-ink-900">{worker.name}</h3>
               {worker.isDemo && <Badge>Simulated Demo</Badge>}
             </div>
-            <p className="text-sm text-primary-700 font-semibold">{PROFESSION_LABELS[worker.profession]}</p>
+            <p className="text-sm text-primary-700 font-semibold">{tProfession(worker.profession)}</p>
             <div className="flex items-center gap-2 mt-1">
               <StarRating rating={worker.rating} size={14} />
               <span className="text-xs text-ink-500 tabular-nums">{worker.rating} · {worker.totalJobs} jobs completed</span>

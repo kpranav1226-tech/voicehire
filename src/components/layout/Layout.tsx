@@ -10,7 +10,6 @@ import {
   Users,
   Calendar,
   User,
-  Mic,
   MapPin,
   Plus,
   WifiOff,
@@ -45,18 +44,15 @@ export function Header() {
         <div className="flex items-center justify-between h-16 gap-3">
           {/* Brand */}
           <Link to="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 bg-primary-700 rounded-lg flex items-center justify-center">
-              <Mic size={18} className="text-white" strokeWidth={2} aria-hidden="true" />
-            </div>
-            <div>
-              <span className="font-display text-lg font-semibold text-ink-900 tracking-[-0.02em] block leading-none">
-                VoiceHire
-              </span>
-              <span className="text-[11px] text-ink-500 flex items-center gap-1 mt-0.5">
-                <MapPin size={10} aria-hidden="true" />
-                {t('nav.area')}
-              </span>
-            </div>
+            <img
+              src="/voicehire-logo.jpg"
+              alt="VoiceHire — Speak · Hire · Get Work Done"
+              className="h-9 sm:h-10 w-auto object-contain rounded-md"
+            />
+            <span className="hidden xl:inline-flex items-center gap-1 text-[11px] text-ink-500 border-l border-surface-300 pl-2.5">
+              <MapPin size={10} aria-hidden="true" />
+              {t('nav.area')}
+            </span>
           </Link>
 
           {/* Desktop Navigation */}
@@ -153,7 +149,11 @@ export function Footer() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
           <div>
-            <p className="font-display text-base font-semibold text-ink-900">VoiceHire</p>
+            <img
+              src="/voicehire-logo.jpg"
+              alt="VoiceHire — Speak · Hire · Get Work Done"
+              className="h-10 w-auto object-contain rounded-md mb-2"
+            />
             <p className="text-ink-500 mt-1 leading-relaxed">
               {t('home.heroSubtitle')}
             </p>

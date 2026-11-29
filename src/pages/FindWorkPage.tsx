@@ -23,6 +23,8 @@ import { TapToTalkControl } from '../components/voice/TapToTalkControl';
 import { getOpenJobs, getWorkers, getCurrentUser, getWorkerById, getBookingsForWorker } from '../store/index.ts';
 import { PROFESSION_LABELS } from '../types/index.ts';
 import { useLanguage } from '../i18n/useLanguage.ts';
+import { localizeJob } from '../engine/contentLocalizer.ts';
+import { formatAssistantTemplate, formatDateForLang, formatRupeesForLang, getAssistantPhrase } from '../assistant/i18nReplies.ts';
 import type { Job, Profession, Worker } from '../types/index.ts';
 import { matchJobsToWorker, getMatchLabel } from '../engine/matching.ts';
 import { createBooking, selectWorkerForBooking, acceptBooking } from '../engine/booking.ts';
@@ -32,12 +34,7 @@ import { extractFastJobSearchUpdate } from '../engine/fastFormExtractor.ts';
 import { parseGlobalVoiceNavigation } from '../engine/voiceNavigation.ts';
 import { useNavigate } from 'react-router-dom';
 import { speakInLanguage, stopSpeaking } from '../engine/tts.ts';
-import {
-  formatJobSearchSummarySpeech,
-  formatJobCardSpoken,
-  formatJobDetailsSpoken,
-  formatJobApplicationConfirmed,
-} from '../engine/conversationalFormatter.ts';
+import { formatJobSearchSummarySpeech } from '../engine/conversationalFormatter.ts';
 
 const PROFESSIONS = Object.entries(PROFESSION_LABELS) as [Profession, string][];
 
@@ -544,7 +541,7 @@ export function FindWorkPage() {
 }
 
 function JobCard({
-  job,
+  job: rawJob,
   matchScore,
   reasons,
   onClick,
@@ -554,7 +551,8 @@ function JobCard({
   reasons: { factor: string; label: string; score: number; detail: string }[];
   onClick: () => void;
 }) {
-  const { language, ttsEnabled } = useLanguage();
+  const { language, tProfession, ttsEnabled } = useLanguage();
+  const job = localizeJob(rawJob, language);
   const [isReading, setIsReading] = useState(false);
   const matchLabel = matchScore !== null ? getMatchLabel(matchScore) : null;
 
@@ -567,11 +565,13 @@ function JobCard({
     }
     if (!ttsEnabled) return;
     setIsReading(true);
-    const started = speakInLanguage(
-      formatJobCardSpoken(job, { includeFollowUp: false }),
-      language,
-      { onEnd: () => setIsReading(false) }
-    );
+    const spoken = formatAssistantTemplate(language, 'jobCard', {
+      trade: tProfession(job.category),
+      location: job.location,
+      date: formatDateForLang(job.preferredDate, language),
+      pay: formatRupeesForLang(job.budget, language),
+    });
+    const started = speakInLanguage(spoken, language, { onEnd: () => setIsReading(false) });
     if (!started) setIsReading(false);
   }
 
@@ -585,7 +585,7 @@ function JobCard({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-semibold text-ink-900">{job.title}</h3>
-              <p className="text-xs text-primary-700 font-medium">{PROFESSION_LABELS[job.category]}</p>
+              <p className="text-xs text-primary-700 font-medium">{tProfession(job.category)}</p>
             </div>
             {matchLabel && matchScore !== null && (
               <Badge variant={matchScore >= 60 ? 'success' : 'warning'}>
@@ -647,8 +647,9 @@ function JobCard({
   );
 }
 
-function JobDetailModal({ job, workerId, onClose }: { job: Job; workerId: string; onClose: () => void }) {
+function JobDetailModal({ job: rawJob, workerId, onClose }: { job: Job; workerId: string; onClose: () => void }) {
   const { language, t, tProfession, ttsEnabled } = useLanguage();
+  const job = localizeJob(rawJob, language);
   const alreadyApplied = getBookingsForWorker(workerId).some((b) => b.jobId === job.id);
   const [accepted, setAccepted] = useState(alreadyApplied);
   const [declined, setDeclined] = useState(false);
@@ -661,7 +662,7 @@ function JobDetailModal({ job, workerId, onClose }: { job: Job; workerId: string
     acceptBooking(booking.id);
     setAccepted(true);
     if (ttsEnabled) {
-      speakInLanguage(formatJobApplicationConfirmed(), language);
+      speakInLanguage(getAssistantPhrase(language, 'applicationConfirmed'), language);
     }
   }
 
@@ -672,7 +673,15 @@ function JobDetailModal({ job, workerId, onClose }: { job: Job; workerId: string
       return;
     }
     setIsSpeakingDetails(true);
-    const started = speakInLanguage(formatJobDetailsSpoken(job), language, {
+    const spoken = formatAssistantTemplate(language, 'jobDetails', {
+      title: job.title,
+      trade: tProfession(job.category),
+      location: job.location,
+      date: formatDateForLang(job.preferredDate, language),
+      pay: formatRupeesForLang(job.budget, language),
+      description: job.description,
+    });
+    const started = speakInLanguage(spoken, language, {
       onEnd: () => setIsSpeakingDetails(false),
     });
     if (!started) setIsSpeakingDetails(false);

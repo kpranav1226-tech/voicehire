@@ -9,7 +9,6 @@
 // ============================================================
 
 import type { Language, Profession } from '../types/index.ts';
-import { PROFESSION_LABELS } from '../types/index.ts';
 import {
   detectFormCommand,
   extractJobFormUpdate,
@@ -26,7 +25,21 @@ import {
   parsePhoneNumber,
 } from '../engine/onboarding.ts';
 import { parseWorkerProfileSpeech } from '../engine/speechParser.ts';
-import { formatRupeesSpoken } from '../engine/conversationalFormatter.ts';
+import {
+  formatAssistantTemplate,
+  formatDateForLang,
+  formatRupeesForLang,
+  getAssistantPhrase,
+  type AssistantPhraseKey,
+} from './i18nReplies.ts';
+import {
+  localizeAvailability,
+  localizeLocation,
+  localizeProfession,
+  localizeSkill,
+  localizeText,
+  transliterateText,
+} from '../engine/contentLocalizer.ts';
 
 export interface CustomerDraftFields {
   name: string;
@@ -39,6 +52,7 @@ export type CustomerMissingField = 'name' | 'phone' | 'location';
 export type ActiveWorkflow =
   | {
       type: 'worker_registration';
+      language: Language;
       draft: WorkerDraftFields;
       activeField: WorkerFieldKey | null;
       awaitingConfirm: boolean;
@@ -46,12 +60,14 @@ export type ActiveWorkflow =
     }
   | {
       type: 'customer_registration';
+      language: Language;
       draft: CustomerDraftFields;
       activeField: CustomerMissingField | null;
       awaitingConfirm: boolean;
     }
   | {
       type: 'job_posting';
+      language: Language;
       draft: JobFormFields;
       activeField: JobMissingField | null;
       awaitingConfirm: boolean;
@@ -67,26 +83,46 @@ export interface WorkflowStepResult {
     | { type: 'submit_job_post'; draft: JobFormFields };
 }
 
-const WORKER_QUESTIONS: Record<WorkerFieldKey, string> = {
-  name: 'What is your full name?',
-  phone: 'What is your 10-digit mobile number?',
-  trade: 'What work do you do, like painter, electrician, or plumber?',
-  locality: 'Which city or area do you work in?',
-  experience: 'How many years of experience do you have?',
-  wage: 'What is your expected daily wage in rupees?',
-  availability: 'Are you available now, or busy?',
+const WORKER_FIELD_PHRASE: Record<WorkerFieldKey, AssistantPhraseKey> = {
+  name: 'askName',
+  phone: 'askPhone',
+  trade: 'askTrade',
+  locality: 'askArea',
+  experience: 'askExperience',
+  wage: 'askWage',
+  availability: 'askAvailability',
 };
 
-const CUSTOMER_QUESTIONS: Record<CustomerMissingField, string> = {
-  name: 'What is your name?',
-  phone: 'What is your 10-digit mobile number?',
-  location: 'Which city or area are you located in?',
+const CUSTOMER_FIELD_PHRASE: Record<CustomerMissingField, AssistantPhraseKey> = {
+  name: 'askName',
+  phone: 'askPhone',
+  location: 'askCustomerLocation',
 };
+
+const JOB_FIELD_PHRASE: Record<JobMissingField, AssistantPhraseKey> = {
+  category: 'askJobCategory',
+  description: 'askJobDesc',
+  location: 'askJobLocation',
+  preferredDate: 'askJobDate',
+  budget: 'askJobBudget',
+};
+
+function getWorkerQuestion(field: WorkerFieldKey, lang: Language): string {
+  return getAssistantPhrase(lang, WORKER_FIELD_PHRASE[field]);
+}
+
+function getCustomerQuestion(field: CustomerMissingField, lang: Language): string {
+  return getAssistantPhrase(lang, CUSTOMER_FIELD_PHRASE[field]);
+}
+
+function getJobQuestion(field: JobMissingField, lang: Language): string {
+  return getAssistantPhrase(lang, JOB_FIELD_PHRASE[field]);
+}
 
 export function createEmptyWorkerWorkflow(language: Language): ActiveWorkflow {
-  void language;
   return {
     type: 'worker_registration',
+    language,
     draft: {
       name: '',
       phone: '',
@@ -103,18 +139,20 @@ export function createEmptyWorkerWorkflow(language: Language): ActiveWorkflow {
   };
 }
 
-export function createEmptyCustomerWorkflow(): ActiveWorkflow {
+export function createEmptyCustomerWorkflow(language: Language = 'english'): ActiveWorkflow {
   return {
     type: 'customer_registration',
+    language,
     draft: { name: '', phone: '', location: '' },
     activeField: 'name',
     awaitingConfirm: false,
   };
 }
 
-export function createEmptyJobWorkflow(): ActiveWorkflow {
+export function createEmptyJobWorkflow(language: Language = 'english'): ActiveWorkflow {
   return {
     type: 'job_posting',
+    language,
     draft: {
       title: '',
       category: '',
@@ -131,28 +169,45 @@ export function createEmptyJobWorkflow(): ActiveWorkflow {
   };
 }
 
-export function summarizeWorkerDraft(draft: WorkerDraftFields): string {
-  const trade = draft.profession ? PROFESSION_LABELS[draft.profession as Profession] : 'Worker';
-  const skillsText = draft.skills.length > 0 ? ` with skills in ${draft.skills.join(', ')}` : '';
-  const wageText = draft.wage ? `, ${formatRupeesSpoken(Number(draft.wage))} per day` : '';
-  return `Profile preview: ${draft.name}, ${trade}${skillsText} in ${draft.locality}, ${draft.experience} years experience${wageText}, phone ${draft.phone}, ${draft.availability}. Say confirm to save, or tell me what to change.`;
+export function summarizeWorkerDraft(draft: WorkerDraftFields, lang: Language = 'english'): string {
+  const trade = draft.profession
+    ? localizeProfession(draft.profession as Profession, lang)
+    : localizeProfession('household_helper', lang);
+  const localizedSkills = draft.skills.map((s) => localizeSkill(s, lang));
+  const skillsText = localizedSkills.length > 0 ? ` (${localizedSkills.join(', ')})` : '';
+  const wageText = draft.wage ? formatRupeesForLang(Number(draft.wage), lang) : formatRupeesForLang(800, lang);
+  return formatAssistantTemplate(lang, 'workerPreview', {
+    name: transliterateText(draft.name, lang),
+    trade,
+    skills: skillsText,
+    locality: localizeLocation(draft.locality, lang),
+    experience: draft.experience || '0',
+    wage: wageText,
+    phone: draft.phone,
+    availability: localizeAvailability(draft.availability, lang),
+  });
 }
 
-export function summarizeCustomerDraft(draft: CustomerDraftFields): string {
-  return `Customer profile preview: ${draft.name}, phone ${draft.phone}, located in ${draft.location}. Say confirm to save, or tell me what to change.`;
+export function summarizeCustomerDraft(draft: CustomerDraftFields, lang: Language = 'english'): string {
+  return formatAssistantTemplate(lang, 'customerPreview', {
+    name: transliterateText(draft.name, lang),
+    phone: draft.phone,
+    location: localizeLocation(draft.location, lang),
+  });
 }
 
-export function summarizeJobDraft(draft: JobFormFields): string {
-  const trade = draft.category ? PROFESSION_LABELS[draft.category as Profession] : 'Worker';
-  const budgetText = draft.budget ? formatRupeesSpoken(Number(draft.budget)) : 'not set';
-  const matText =
-    draft.materialsStatus === 'yes'
-      ? 'materials provided'
-      : draft.materialsStatus === 'no'
-        ? 'worker brings materials'
-        : 'materials not specified';
-  const reqText = draft.requirements ? `, requirements: ${draft.requirements}` : '';
-  return `Job preview: "${draft.title || `${trade} needed`}" in ${draft.location} on ${draft.preferredDate}, budget ${budgetText}, ${matText}${reqText}. Say publish to post, or tell me what to change.`;
+export function summarizeJobDraft(draft: JobFormFields, lang: Language = 'english'): string {
+  const trade = draft.category
+    ? localizeProfession(draft.category as Profession, lang)
+    : localizeProfession('household_helper', lang);
+  const budgetText = draft.budget ? formatRupeesForLang(Number(draft.budget), lang) : '0';
+  const titleText = draft.title ? localizeText(draft.title, lang) : trade;
+  return formatAssistantTemplate(lang, 'jobPreview', {
+    title: titleText,
+    location: localizeLocation(draft.location, lang),
+    date: formatDateForLang(draft.preferredDate, lang),
+    budget: budgetText,
+  });
 }
 
 function getNextMissingCustomerField(draft: CustomerDraftFields): CustomerMissingField | null {
@@ -163,6 +218,7 @@ function getNextMissingCustomerField(draft: CustomerDraftFields): CustomerMissin
 }
 
 export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): WorkflowStepResult {
+  const lang = workflow.language;
   const trimmed = utterance.trim();
   const lower = trimmed.toLowerCase();
   const cmd = detectFormCommand(trimmed);
@@ -170,7 +226,7 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
   if (cmd === 'cancel') {
     return {
       workflow: null,
-      replyText: 'Okay, I cancelled that workflow. What would you like to do next?',
+      replyText: getAssistantPhrase(lang, 'workflowCancelled'),
     };
   }
 
@@ -188,8 +244,8 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
           history: workflow.history.slice(0, -1),
         },
         replyText: nextMissing
-          ? `Went back. ${WORKER_QUESTIONS[nextMissing]}`
-          : summarizeWorkerDraft(prev),
+          ? formatAssistantTemplate(lang, 'wentBack', { question: getWorkerQuestion(nextMissing, lang) })
+          : summarizeWorkerDraft(prev, lang),
       };
     }
 
@@ -197,14 +253,13 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
       return {
         workflow,
         replyText: workflow.awaitingConfirm
-          ? summarizeWorkerDraft(workflow.draft)
+          ? summarizeWorkerDraft(workflow.draft, lang)
           : workflow.activeField
-            ? WORKER_QUESTIONS[workflow.activeField]
-            : summarizeWorkerDraft(workflow.draft),
+            ? getWorkerQuestion(workflow.activeField, lang)
+            : summarizeWorkerDraft(workflow.draft, lang),
       };
     }
 
-    // Confirm & submit when previewing
     if (workflow.awaitingConfirm && (cmd === 'confirm' || cmd === 'submit' || parseConfirmIntent(lower) === 'confirm')) {
       return {
         workflow: null,
@@ -213,7 +268,6 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
       };
     }
 
-    // Verbal edits during worker registration ("Add skill ...", "Remove skill ...", "Change name to ...")
     const draftCopy: WorkerDraftFields = { ...workflow.draft, skills: [...workflow.draft.skills] };
     let edited = false;
 
@@ -255,11 +309,15 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
           activeField: missing,
           awaitingConfirm: missing === null,
         },
-        replyText: missing ? `Updated. ${WORKER_QUESTIONS[missing]}` : summarizeWorkerDraft(draftCopy),
+        replyText: missing
+          ? formatAssistantTemplate(lang, 'updatedNext', { question: getWorkerQuestion(missing, lang) })
+          : summarizeWorkerDraft(draftCopy, lang),
       };
     }
 
-    const isBareTrigger = /\b(?:create|register|make|setup|set up)\b.*\b(?:profile|account)\b/i.test(trimmed) && !/\bmy name is\b/i.test(lower);
+    const isBareTrigger =
+      /\b(?:create|register|make|setup|set up)\b.*\b(?:profile|account)\b/i.test(trimmed) &&
+      !/\bmy name is\b/i.test(lower);
     const res = extractWorkerFieldsFromUtterance(
       trimmed,
       draftCopy,
@@ -276,14 +334,14 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
           activeField: null,
           awaitingConfirm: true,
         },
-        replyText: summarizeWorkerDraft(res.updated),
+        replyText: summarizeWorkerDraft(res.updated, lang),
       };
     }
 
-    const ack =
+    const replyText =
       res.newlyFilled.length > 0
-        ? `Got it. ${WORKER_QUESTIONS[missing]}`
-        : `I still need a few details. ${WORKER_QUESTIONS[missing]}`;
+        ? formatAssistantTemplate(lang, 'gotItNext', { question: getWorkerQuestion(missing, lang) })
+        : formatAssistantTemplate(lang, 'needDetailsNext', { question: getWorkerQuestion(missing, lang) });
 
     return {
       workflow: {
@@ -293,7 +351,7 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
         activeField: missing,
         awaitingConfirm: false,
       },
-      replyText: ack,
+      replyText,
     };
   }
 
@@ -303,10 +361,10 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
       return {
         workflow,
         replyText: workflow.awaitingConfirm
-          ? summarizeCustomerDraft(workflow.draft)
+          ? summarizeCustomerDraft(workflow.draft, lang)
           : workflow.activeField
-            ? CUSTOMER_QUESTIONS[workflow.activeField]
-            : summarizeCustomerDraft(workflow.draft),
+            ? getCustomerQuestion(workflow.activeField, lang)
+            : summarizeCustomerDraft(workflow.draft, lang),
       };
     }
 
@@ -343,13 +401,13 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
     if (missing === null) {
       return {
         workflow: { ...workflow, draft: nextDraft, activeField: null, awaitingConfirm: true },
-        replyText: summarizeCustomerDraft(nextDraft),
+        replyText: summarizeCustomerDraft(nextDraft, lang),
       };
     }
 
     return {
       workflow: { ...workflow, draft: nextDraft, activeField: missing, awaitingConfirm: false },
-      replyText: CUSTOMER_QUESTIONS[missing],
+      replyText: getCustomerQuestion(missing, lang),
     };
   }
 
@@ -366,7 +424,9 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
         awaitingConfirm: nextField === null,
         history: workflow.history.slice(0, -1),
       },
-      replyText: nextField ? `Went back. ${prevRes.nextQuestion ?? ''}` : summarizeJobDraft(prev),
+      replyText: nextField
+        ? formatAssistantTemplate(lang, 'wentBack', { question: getJobQuestion(nextField, lang) })
+        : summarizeJobDraft(prev, lang),
     };
   }
 
@@ -378,7 +438,6 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
     };
   }
 
-  // Verbal edits to requirements or description
   const jobDraft = { ...workflow.draft };
   let jobEdited = false;
 
@@ -411,9 +470,15 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
         activeField: null,
         awaitingConfirm: true,
       },
-      replyText: summarizeJobDraft(finalDraft),
+      replyText: summarizeJobDraft(finalDraft, lang),
     };
   }
+
+  const nextQ = getJobQuestion(missingJob[0], lang);
+  const replyText =
+    jobRes.acknowledgement.trim().length > 0
+      ? formatAssistantTemplate(lang, 'gotItNext', { question: nextQ })
+      : nextQ;
 
   return {
     workflow: {
@@ -423,6 +488,6 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
       activeField: missingJob[0],
       awaitingConfirm: false,
     },
-    replyText: `${jobRes.acknowledgement} ${jobRes.nextQuestion ?? ''}`.trim(),
+    replyText,
   };
 }

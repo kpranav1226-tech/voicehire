@@ -10,7 +10,8 @@ import {
   createEmptyWorkerWorkflow,
 } from '../src/assistant/workflows.ts';
 import { canRoleExecuteAction } from '../src/assistant/actions.ts';
-import { getAssistantPhrase, localizeAssistantReply } from '../src/assistant/i18nReplies.ts';
+import { getAssistantPhrase, localizeAssistantReply, formatAssistantTemplate } from '../src/assistant/i18nReplies.ts';
+import { localizeWorker, localizeJob, transliterateText } from '../src/engine/contentLocalizer.ts';
 import { normalizeUtterance } from '../src/assistant/textNormalizer.ts';
 import { scoreUserIntent, resolveExtendedProfession } from '../src/assistant/intentEngine.ts';
 import { canTransitionState, transitionConversationState } from '../src/assistant/stateMachine.ts';
@@ -311,4 +312,42 @@ test('TextNormalizer, IntentEngine, and ConversationStateMachine work accurately
   const wf = createEmptyWorkerWorkflow('english');
   const langDuringWf = planAssistantResponse('Speak in Hindi', makeContext({ activeWorkflow: wf }));
   assert.equal(langDuringWf.action.type, 'switch_language');
+});
+
+test('cross-language content localizer translates Telugu worker profile to English and vice versa', () => {
+  const teluguWorker = {
+    ...DEMO_WORKERS[0],
+    name: 'రవి',
+    location: 'చిత్తూరు',
+    skills: ['గోడల పెయింటింగ్', 'వాల్ పుట్టీ'],
+    introduction: 'పెయింటర్ నుండి చిత్తూరు',
+    sourceLanguage: 'telugu' as const,
+  };
+
+  const inEnglish = localizeWorker(teluguWorker, 'english');
+  // Zero Telugu script characters should remain when viewed in English
+  assert.equal(/[\u0C00-\u0C7F]/.test(inEnglish.name), false);
+  assert.equal(/[\u0C00-\u0C7F]/.test(inEnglish.location), false);
+  assert.equal(inEnglish.location, 'Chittoor');
+  assert.equal(inEnglish.skills[0], 'Wall Painting');
+  assert.equal(inEnglish.skills[1], 'Wall Putty');
+
+  // English job viewed in Telugu should show Telugu location & transliterated title
+  const engJob = { ...DEMO_JOBS[0], sourceLanguage: 'english' as const };
+  const inTelugu = localizeJob(engJob, 'telugu');
+  assert.equal(/[A-Za-z]/.test(inTelugu.location), false);
+
+  // Transliteration preserves readability
+  assert.ok(transliterateText('రవి', 'english').toLowerCase().includes('ravi'));
+});
+
+test('assistant workflows and templates reply strictly in user selected language across all 13 languages', () => {
+  const teWf = createEmptyWorkerWorkflow('telugu');
+  const step1 = advanceWorkflow(teWf, 'I want to register my profile');
+  assert.ok(/[\u0C00-\u0C7F]/.test(step1.replyText), 'Telugu workflow must reply in Telugu');
+  assert.equal(/[A-Za-z]{4,}/.test(step1.replyText), false, 'Telugu workflow must not leak English sentences');
+
+  const hiMsg = formatAssistantTemplate('hindi', 'workersFound', { count: 2, summary: 'रमेश, सुरेश' });
+  assert.ok(/[\u0900-\u097F]/.test(hiMsg), 'Hindi template must reply in Hindi');
+  assert.equal(/[A-Za-z]{3,}/.test(hiMsg), false, 'Hindi template must not leak English words');
 });

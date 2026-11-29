@@ -69,6 +69,7 @@ export interface Worker {
   rating: number;
   totalJobs: number;
   joinedDate: string;
+  sourceLanguage?: Language;
   isDemo: boolean;
 }
 
@@ -118,6 +119,7 @@ export interface Job {
   requirements: string;
   status: 'open' | 'assigned' | 'completed' | 'cancelled';
   createdAt: string;
+  sourceLanguage?: Language;
   isDemo: boolean;
 }
 
@@ -137,6 +139,7 @@ export interface Booking {
     comment: string;
   };
   createdAt: string;
+  sourceLanguage?: Language;
   isDemo: boolean;
 }
 
@@ -145,6 +148,7 @@ export interface Customer {
   name: string;
   phone: string;
   location: string;
+  sourceLanguage?: Language;
   isDemo: boolean;
 }
 
