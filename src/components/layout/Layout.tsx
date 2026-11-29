@@ -40,13 +40,13 @@ export function Header() {
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-surface-300">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        <div className="flex items-center justify-between min-h-[96px] sm:min-h-[124px] py-2 gap-3">
+        <div className="flex items-center justify-between min-h-[68px] sm:min-h-[124px] py-2 gap-2 sm:gap-3">
           {/* Brand */}
-          <Link to="/" className="flex items-center shrink-0">
+          <Link to="/" className="flex items-center shrink-0 min-w-0">
             <img
               src="/voicehire-logo.jpg"
               alt="VoiceHire — Speak · Hire · Get Work Done"
-              className="h-20 sm:h-24 md:h-[116px] w-auto object-contain rounded-xl"
+              className="h-12 max-w-[165px] sm:max-w-none sm:h-24 md:h-[116px] w-auto object-contain rounded-xl"
             />
           </Link>
 

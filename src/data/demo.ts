@@ -5,8 +5,9 @@
 // They do not represent real individuals.
 
 import type { Worker, Job, Booking, Customer } from '../types/index.ts';
+import { PAN_INDIA_DEMO_JOBS, PAN_INDIA_DEMO_WORKERS } from './panIndiaDemo.ts';
 
-export const DEMO_WORKERS: Worker[] = [
+const CHITTOOR_DEMO_WORKERS: Worker[] = [
   {
     id: 'w1',
     name: 'Ramesh Kumar',
@@ -153,6 +154,23 @@ export const DEMO_WORKERS: Worker[] = [
   },
 ];
 
+export const DEMO_WORKERS: Worker[] = [
+  ...CHITTOOR_DEMO_WORKERS.map((w) => ({
+    ...w,
+    city: w.location.includes('Kuppam')
+      ? 'Kuppam'
+      : w.location.includes('Palamaner')
+        ? 'Palamaner'
+        : w.location.includes('Puttur')
+          ? 'Puttur'
+          : w.location.includes('Madanapalle')
+            ? 'Madanapalle'
+            : 'Chittoor',
+    state: 'Andhra Pradesh',
+  })),
+  ...PAN_INDIA_DEMO_WORKERS,
+];
+
 export const DEMO_CUSTOMERS: Customer[] = [
   {
     id: 'c1',
@@ -177,7 +195,7 @@ export const DEMO_CUSTOMERS: Customer[] = [
   },
 ];
 
-export const DEMO_JOBS: Job[] = [
+const CHITTOOR_DEMO_JOBS: Job[] = [
   {
     id: 'j1',
     customerId: 'c1',
@@ -268,6 +286,15 @@ export const DEMO_JOBS: Job[] = [
     createdAt: '2026-11-20T13:00:00Z',
     isDemo: true,
   },
+];
+
+export const DEMO_JOBS: Job[] = [
+  ...CHITTOOR_DEMO_JOBS.map((j) => ({
+    ...j,
+    city: j.location.includes('Kuppam') ? 'Kuppam' : 'Chittoor',
+    state: 'Andhra Pradesh',
+  })),
+  ...PAN_INDIA_DEMO_JOBS,
 ];
 
 export const DEMO_BOOKINGS: Booking[] = [

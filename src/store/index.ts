@@ -4,6 +4,8 @@
 
 import type { Worker, Job, Booking, Customer } from '../types/index.ts';
 import { DEMO_WORKERS, DEMO_JOBS, DEMO_BOOKINGS, DEMO_CUSTOMERS } from '../data/demo.ts';
+import type { SavedUserLocation } from '../engine/location.ts';
+import { findStateForCity } from '../data/indiaLocations.ts';
 
 const STORAGE_KEYS = {
   workers: 'voicehire_workers',
@@ -12,6 +14,7 @@ const STORAGE_KEYS = {
   customers: 'voicehire_customers',
   currentUser: 'voicehire_current_user',
   onboardingSkipped: 'voicehire_onboarding_skipped',
+  userLocation: 'voicehire_user_location',
 } as const;
 
 function loadFromStorage<T>(key: string, fallback: T[]): T[] {
@@ -59,6 +62,9 @@ export function saveWorker(worker: Worker): void {
 export function searchWorkers(query: string, filters?: {
   profession?: string;
   location?: string;
+  city?: string;
+  state?: string;
+  scope?: 'local' | 'state' | 'india';
   availability?: string;
   maxWage?: number;
 }): Worker[] {
@@ -71,23 +77,99 @@ export function searchWorkers(query: string, filters?: {
         w.name.toLowerCase().includes(q) ||
         w.profession.toLowerCase().includes(q) ||
         w.skills.some((s) => s.toLowerCase().includes(q)) ||
-        w.location.toLowerCase().includes(q)
+        w.location.toLowerCase().includes(q) ||
+        (w.city?.toLowerCase().includes(q) ?? false) ||
+        (w.state?.toLowerCase().includes(q) ?? false)
     );
   }
 
   if (filters?.profession) {
     results = results.filter((w) => w.profession === filters.profession);
   }
-  if (filters?.location) {
-    results = results.filter((w) =>
-      w.location.toLowerCase().includes(filters.location!.toLowerCase())
-    );
+
+  if (filters?.scope !== 'india') {
+    if (filters?.city) {
+      const c = filters.city.toLowerCase();
+      results = results.filter(
+        (w) =>
+          (w.city?.toLowerCase().includes(c) ?? false) ||
+          w.location.toLowerCase().includes(c)
+      );
+    } else if (filters?.state) {
+      const s = filters.state.toLowerCase();
+      results = results.filter((w) => {
+        const wState = w.state ?? findStateForCity(w.city ?? w.location);
+        return wState?.toLowerCase().includes(s) ?? false;
+      });
+    } else if (filters?.location) {
+      const l = filters.location.toLowerCase();
+      results = results.filter(
+        (w) =>
+          w.location.toLowerCase().includes(l) ||
+          (w.city?.toLowerCase().includes(l) ?? false) ||
+          (w.state?.toLowerCase().includes(l) ?? false)
+      );
+    }
   }
+
   if (filters?.availability) {
     results = results.filter((w) => w.availability === filters.availability);
   }
   if (filters?.maxWage) {
     results = results.filter((w) => w.minimumWage <= filters.maxWage!);
+  }
+
+  return results;
+}
+
+export function searchJobs(query: string, filters?: {
+  profession?: string;
+  location?: string;
+  city?: string;
+  state?: string;
+  scope?: 'local' | 'state' | 'india';
+}): Job[] {
+  let results = getOpenJobs();
+  const q = query.toLowerCase().trim();
+
+  if (q) {
+    results = results.filter(
+      (j) =>
+        j.title.toLowerCase().includes(q) ||
+        j.description.toLowerCase().includes(q) ||
+        j.location.toLowerCase().includes(q) ||
+        (j.city?.toLowerCase().includes(q) ?? false) ||
+        (j.state?.toLowerCase().includes(q) ?? false)
+    );
+  }
+
+  if (filters?.profession) {
+    results = results.filter((j) => j.category === filters.profession);
+  }
+
+  if (filters?.scope !== 'india') {
+    if (filters?.city) {
+      const c = filters.city.toLowerCase();
+      results = results.filter(
+        (j) =>
+          (j.city?.toLowerCase().includes(c) ?? false) ||
+          j.location.toLowerCase().includes(c)
+      );
+    } else if (filters?.state) {
+      const s = filters.state.toLowerCase();
+      results = results.filter((j) => {
+        const jState = j.state ?? findStateForCity(j.city ?? j.location);
+        return jState?.toLowerCase().includes(s) ?? false;
+      });
+    } else if (filters?.location) {
+      const l = filters.location.toLowerCase();
+      results = results.filter(
+        (j) =>
+          j.location.toLowerCase().includes(l) ||
+          (j.city?.toLowerCase().includes(l) ?? false) ||
+          (j.state?.toLowerCase().includes(l) ?? false)
+      );
+    }
   }
 
   return results;
@@ -210,6 +292,40 @@ export function setOnboardingSkipped(skipped: boolean): void {
   } catch {
     // ignore
   }
+}
+
+// ---- User Location ----
+
+const DEFAULT_SAVED_LOCATION: SavedUserLocation = {
+  source: 'none',
+  scope: 'india',
+};
+
+export function getSavedLocation(): SavedUserLocation {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.userLocation);
+    if (raw) return JSON.parse(raw) as SavedUserLocation;
+  } catch {
+    // ignore
+  }
+  return DEFAULT_SAVED_LOCATION;
+}
+
+export function saveUserLocation(loc: SavedUserLocation): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.userLocation, JSON.stringify(loc));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('voicehire:location-updated', { detail: loc }));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+// ---- Demo Safety ----
+
+export function isDemoRecord(record: { isDemo?: boolean } | null | undefined): boolean {
+  return Boolean(record?.isDemo);
 }
 
 // ---- Utilities ----

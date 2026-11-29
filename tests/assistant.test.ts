@@ -12,6 +12,8 @@ import {
 import { canRoleExecuteAction } from '../src/assistant/actions.ts';
 import { getAssistantPhrase, localizeAssistantReply, formatAssistantTemplate } from '../src/assistant/i18nReplies.ts';
 import { localizeWorker, localizeJob, transliterateText } from '../src/engine/contentLocalizer.ts';
+import { INDIA_STATES_AND_UTS, parseLocationFromSpeech } from '../src/data/indiaLocations.ts';
+import { findNearestIndianCity } from '../src/engine/location.ts';
 import { normalizeUtterance } from '../src/assistant/textNormalizer.ts';
 import { scoreUserIntent, resolveExtendedProfession } from '../src/assistant/intentEngine.ts';
 import { canTransitionState, transitionConversationState } from '../src/assistant/stateMachine.ts';
@@ -397,4 +399,53 @@ test('assistant answers any website question across all 5 Q&A upgrades and 13 la
 
   const teBookingsHelp = planAssistantResponse('ఈ పేజీలో ఏం చేయాలి?', makeContext({ route: '/bookings', currentLanguage: 'telugu' }));
   assert.ok(/[\u0C00-\u0C7F]/.test(teBookingsHelp.replyText));
+});
+
+test('Pan-India locations, demo data distribution, and location-aware assistant commands work', () => {
+  // All 28 States + 8 UTs = 36 entries
+  assert.equal(INDIA_STATES_AND_UTS.length, 36);
+
+  // Demo data spans multiple Indian states and all are flagged isDemo: true
+  const states = new Set(DEMO_WORKERS.map((w) => w.state).filter(Boolean));
+  assert.ok(states.size >= 8, `Expected >= 8 states in DEMO_WORKERS, got ${states.size}`);
+  assert.equal(DEMO_WORKERS.every((w) => w.isDemo === true), true);
+  assert.equal(DEMO_JOBS.every((j) => j.isDemo === true), true);
+
+  // Voice location parsing
+  assert.equal(parseLocationFromSpeech('I live in Hyderabad').city, 'Hyderabad');
+  assert.equal(parseLocationFromSpeech('My location is Bengaluru').city, 'Bengaluru');
+  assert.equal(parseLocationFromSpeech('Set my location to Mumbai').city, 'Mumbai');
+  assert.equal(parseLocationFromSpeech('Find jobs in Andhra Pradesh').state, 'Andhra Pradesh');
+  assert.equal(parseLocationFromSpeech('Search across India').isAllIndia, true);
+
+  // Real coordinate reverse lookup (Hyderabad coords)
+  const nearHyd = findNearestIndianCity({ lat: 17.385, lng: 78.4867 });
+  assert.equal(nearHyd?.city, 'Hyderabad');
+
+  // Assistant location commands preserve language and set city/state/india scope
+  const chgLoc = planAssistantResponse('Change my location to Bengaluru', makeContext({ currentLanguage: 'telugu' }));
+  assert.equal(chgLoc.action.type, 'update_location_direct');
+  if (chgLoc.action.type === 'update_location_direct') {
+    assert.equal(chgLoc.action.city, 'Bengaluru');
+    assert.equal(chgLoc.action.state, 'Karnataka');
+  }
+
+  const jobsInMumbai = planAssistantResponse('Find jobs in Mumbai', makeContext());
+  assert.equal(jobsInMumbai.action.type, 'search_jobs');
+  if (jobsInMumbai.action.type === 'search_jobs') {
+    assert.equal(jobsInMumbai.action.city, 'Mumbai');
+  }
+
+  const jobsAllIndia = planAssistantResponse('Find jobs across India', makeContext());
+  assert.equal(jobsAllIndia.action.type, 'search_jobs');
+  if (jobsAllIndia.action.type === 'search_jobs') {
+    assert.equal(jobsAllIndia.action.scope, 'india');
+  }
+
+  const workersChennai = planAssistantResponse('Show electricians in Chennai', makeContext());
+  assert.equal(workersChennai.action.type, 'search_workers');
+  if (workersChennai.action.type === 'search_workers') {
+    assert.equal(workersChennai.action.city, 'Chennai');
+    assert.equal(workersChennai.action.profession, 'electrician');
+  }
 });

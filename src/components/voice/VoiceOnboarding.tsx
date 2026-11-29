@@ -26,6 +26,7 @@ import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { Input } from '../ui/Input';
 import { ProfessionIcon } from '../ui/ProfessionIcon';
+import { LocationSelectorPanel } from './LocationSelectorPanel';
 import { useVoice, SPEECH_LANG_CODES } from '../../hooks/useVoice';
 import { useLanguage } from '../../i18n/useLanguage.ts';
 import {
@@ -64,7 +65,7 @@ import {
   type Profession,
 } from '../../types/index.ts';
 
-type Stage = 'language' | 'role' | 'questions' | 'review';
+type Stage = 'language' | 'location' | 'role' | 'questions' | 'review';
 type QuestionKey =
   | 'name'
   | 'phone'
@@ -255,7 +256,7 @@ export function VoiceOnboarding({ onSkipToMarketplace }: VoiceOnboardingProps) {
     setAmbiguousLangCandidates([]);
     setLangFeedback(null);
     clearStepVoiceState();
-    setStage('role');
+    setStage('location');
   }
 
   // ---- Stage 2: Role Handlers ----
@@ -424,8 +425,10 @@ export function VoiceOnboarding({ onSkipToMarketplace }: VoiceOnboardingProps) {
 
   function handleStepBack() {
     clearStepVoiceState();
-    if (stage === 'role') {
+    if (stage === 'location') {
       setStage('language');
+    } else if (stage === 'role') {
+      setStage('location');
     } else if (stage === 'questions') {
       if (questionIndex > 0) {
         const prevIdx = questionIndex - 1;
@@ -599,7 +602,7 @@ export function VoiceOnboarding({ onSkipToMarketplace }: VoiceOnboardingProps) {
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary-700">
                 <Globe size={14} aria-hidden="true" />
-                <span>{t('nav.area')}</span>
+                <span>VoiceHire · All India</span>
               </div>
               <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink-900 tracking-[-0.02em]">
                 {t('onboard.welcomeTitle')}
@@ -775,7 +778,42 @@ export function VoiceOnboarding({ onSkipToMarketplace }: VoiceOnboardingProps) {
         </Card>
       )}
 
-      {/* Stage 2: Role Selection (Looking for Work vs Hiring Workers) */}
+      {/* Stage 2: Pan-India Location Selection */}
+      {stage === 'location' && (
+        <Card padding="lg" className="space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary-700">
+                <MapPin size={14} aria-hidden="true" />
+                <span>Step 2 · Location across India</span>
+              </div>
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-ink-900 tracking-[-0.02em]">
+                Where are you looking for work or workers?
+              </h1>
+              <p className="text-sm text-ink-500">
+                Use GPS, choose your state &amp; city, speak your city, or skip to browse all of India.
+              </p>
+            </div>
+            <Button type="button" variant="ghost" size="sm" onClick={handleStepBack}>
+              <ArrowLeft size={15} className="mr-1" aria-hidden="true" />
+              Back
+            </Button>
+          </div>
+
+          <LocationSelectorPanel
+            onContinue={(loc) => {
+              const locLabel = [loc.locality, loc.city].filter(Boolean).join(', ') || loc.state || '';
+              if (locLabel) {
+                setDraft((prev) => ({ ...prev, locality: locLabel }));
+              }
+              setStage('role');
+            }}
+            onSkip={() => setStage('role')}
+          />
+        </Card>
+      )}
+
+      {/* Stage 3: Role Selection (Looking for Work vs Hiring Workers) */}
       {stage === 'role' && (
         <Card padding="lg" className="space-y-6">
           <div className="flex items-center justify-between gap-2">

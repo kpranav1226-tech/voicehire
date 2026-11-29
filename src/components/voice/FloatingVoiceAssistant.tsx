@@ -22,6 +22,7 @@ import {
 import { useAssistant } from '../../assistant/useAssistant.ts';
 import { useLanguage } from '../../i18n/useLanguage.ts';
 import { Button } from '../ui/Button';
+import { LocationIndicator } from './LocationIndicator';
 
 const POS_STORAGE_KEY = 'voicehire_floating_mic_pos';
 const BUTTON_SIZE = 56;
@@ -314,6 +315,11 @@ export function FloatingVoiceAssistant() {
                 <X size={15} aria-hidden="true" />
               </button>
             </div>
+          </div>
+
+          <div className="px-3.5 py-2 bg-surface-100 border-b border-surface-200 flex items-center justify-between gap-2">
+            <LocationIndicator compact />
+            <span className="text-[11px] text-ink-500">Tap to switch city</span>
           </div>
 
           {/* Conversation Transcript */}

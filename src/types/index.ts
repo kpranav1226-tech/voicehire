@@ -60,6 +60,8 @@ export interface Worker {
   skills: string[];
   yearsExperience: number;
   location: string;
+  city?: string;
+  state?: string;
   serviceRadius: number; // in km
   minimumWage: number; // daily rate in INR
   availability: Availability;
@@ -112,6 +114,8 @@ export interface Job {
   category: Profession;
   description: string;
   location: string;
+  city?: string;
+  state?: string;
   preferredDate: string;
   budget: number;
   paymentType?: 'per_job' | 'per_day' | 'hourly';
@@ -148,6 +152,8 @@ export interface Customer {
   name: string;
   phone: string;
   location: string;
+  city?: string;
+  state?: string;
   sourceLanguage?: Language;
   isDemo: boolean;
 }

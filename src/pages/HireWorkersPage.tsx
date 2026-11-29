@@ -24,6 +24,7 @@ import { PROFESSION_LABELS } from '../types/index.ts';
 import { LANGUAGE_REGISTRY } from '../i18n/languages.ts';
 import { useLanguage } from '../i18n/useLanguage.ts';
 import { localizeJob, localizeWorker } from '../engine/contentLocalizer.ts';
+import { LocationIndicator } from '../components/voice/LocationIndicator';
 import type { Profession, Worker, Job } from '../types/index.ts';
 
 const PROFESSIONS = Object.entries(PROFESSION_LABELS) as [Profession, string][];
@@ -36,6 +37,9 @@ export function HireWorkersPage() {
   const [viewMode, setViewMode] = useState<'workers' | 'jobs'>('workers');
   const [query, setQuery] = useState(searchParams.get('q') || '');
   const [professionFilter, setProfessionFilter] = useState(searchParams.get('profession') || '');
+  const cityParam = searchParams.get('city') || '';
+  const stateParam = searchParams.get('state') || '';
+  const scopeParam = searchParams.get('scope') === 'india' ? 'india' : undefined;
   const [availabilityFilter, setAvailabilityFilter] = useState('');
   const [maxWageFilter, setMaxWageFilter] = useState('');
   const [showFilters, setShowFilters] = useState(false);
@@ -48,10 +52,13 @@ export function HireWorkersPage() {
   const workers = useMemo(() => {
     return searchWorkers(query, {
       profession: professionFilter || undefined,
+      city: cityParam || undefined,
+      state: stateParam || undefined,
+      scope: scopeParam,
       availability: availabilityFilter || undefined,
       maxWage: maxWageFilter ? Number(maxWageFilter) : undefined,
     });
-  }, [query, professionFilter, availabilityFilter, maxWageFilter]);
+  }, [query, professionFilter, cityParam, stateParam, scopeParam, availabilityFilter, maxWageFilter]);
 
   const allWorkers = useMemo(() => getWorkers(), []);
   const jobs = jobsList;
@@ -85,12 +92,20 @@ export function HireWorkersPage() {
             {t('hire.subtitle')}
           </p>
         </div>
-        <Link to="/hire/post-job">
-          <Button size="md" className="w-full sm:w-auto">
-            <Briefcase size={16} className="mr-2" aria-hidden="true" />
-            {t('nav.postJob')}
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <LocationIndicator />
+          {(cityParam || stateParam) && (
+            <Link to="/hire?scope=india" className="text-xs font-semibold text-primary-700 hover:underline">
+              Show All India
+            </Link>
+          )}
+          <Link to="/hire/post-job">
+            <Button size="md" className="w-full sm:w-auto">
+              <Briefcase size={16} className="mr-2" aria-hidden="true" />
+              {t('nav.postJob')}
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* Directory / Posted Jobs Switcher */}

@@ -4,7 +4,7 @@
 // ============================================================
 
 import { useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MapPin, Calendar, IndianRupee, Mic, Volume2, Square,
   CheckCircle, XCircle, ChevronRight, Briefcase,
@@ -20,6 +20,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ProfessionIcon } from '../components/ui/ProfessionIcon';
 import { VoiceInput } from '../components/voice/VoiceInput';
 import { TapToTalkControl } from '../components/voice/TapToTalkControl';
+import { LocationIndicator } from '../components/voice/LocationIndicator';
 import { getOpenJobs, getWorkers, getCurrentUser, getWorkerById, getBookingsForWorker } from '../store/index.ts';
 import { PROFESSION_LABELS } from '../types/index.ts';
 import { useLanguage } from '../i18n/useLanguage.ts';
@@ -32,7 +33,6 @@ import { parseWorkerJobSearchSpeech } from '../engine/speechParser.ts';
 import type { UncertainFields } from '../engine/speechParser.ts';
 import { extractFastJobSearchUpdate } from '../engine/fastFormExtractor.ts';
 import { parseGlobalVoiceNavigation } from '../engine/voiceNavigation.ts';
-import { useNavigate } from 'react-router-dom';
 import { speakInLanguage, stopSpeaking } from '../engine/tts.ts';
 import { formatJobSearchSummarySpeech } from '../engine/conversationalFormatter.ts';
 
@@ -48,6 +48,10 @@ type VoiceStage = 'speak' | 'confirm' | 'results';
 
 export function FindWorkPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const cityParam = searchParams.get('city') || '';
+  const stateParam = searchParams.get('state') || '';
+  const scopeParam = searchParams.get('scope') === 'india' ? 'india' : undefined;
   const { language, setLanguage, t, tProfession, ttsEnabled } = useLanguage();
   const currentUser = getCurrentUser();
   const activeWorker = useMemo(() => {
@@ -194,6 +198,18 @@ export function FindWorkPage() {
   const jobsWithMatch = useMemo(() => {
     let jobs = getOpenJobs();
 
+    if (scopeParam !== 'india') {
+      if (cityParam) {
+        const c = cityParam.toLowerCase();
+        jobs = jobs.filter(
+          (j) => (j.city?.toLowerCase().includes(c) ?? false) || j.location.toLowerCase().includes(c)
+        );
+      } else if (stateParam) {
+        const s = stateParam.toLowerCase();
+        jobs = jobs.filter((j) => j.state?.toLowerCase().includes(s) ?? false);
+      }
+    }
+
     if (categoryFilter) {
       jobs = jobs.filter((j) => j.category === categoryFilter);
     }
@@ -239,7 +255,7 @@ export function FindWorkPage() {
     }
 
     return mapped;
-  }, [categoryFilter, sortByMatch, effectiveMatchWorker, voiceActiveFilter, searchCriteria]);
+  }, [categoryFilter, sortByMatch, effectiveMatchWorker, voiceActiveFilter, searchCriteria, cityParam, stateParam, scopeParam]);
 
   const professionOptions = PROFESSIONS.map(([value]) => ({ value, label: tProfession(value) }));
 
@@ -255,12 +271,24 @@ export function FindWorkPage() {
           </p>
         </div>
 
-        {voiceActiveFilter && (
-          <Button variant="outline" size="sm" onClick={handleResetVoiceSearch}>
-            <RotateCcw size={14} className="mr-1.5" aria-hidden="true" />
-            New Voice Search
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <LocationIndicator />
+          {(cityParam || stateParam) && (
+            <button
+              type="button"
+              onClick={() => navigate('/find-work?scope=india')}
+              className="text-xs font-semibold text-primary-700 hover:underline cursor-pointer"
+            >
+              Show All India
+            </button>
+          )}
+          {voiceActiveFilter && (
+            <Button variant="outline" size="sm" onClick={handleResetVoiceSearch}>
+              <RotateCcw size={14} className="mr-1.5" aria-hidden="true" />
+              New Voice Search
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Prominent Voice-First Job Discovery Card */}

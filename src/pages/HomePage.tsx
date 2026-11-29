@@ -5,13 +5,15 @@
 import { useState, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Mic, Search, Briefcase, ArrowRight,
-  MapPin, ChevronRight, Globe
+  Search, Briefcase, ArrowRight,
+  MapPin, ChevronRight
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { ProfessionIcon } from '../components/ui/ProfessionIcon';
 import { GenUIComposer } from '../components/voice/GenUIComposer';
 import { VoiceOnboarding } from '../components/voice/VoiceOnboarding';
+import { LocationIndicator } from '../components/voice/LocationIndicator';
+import { POPULAR_INDIAN_CITIES } from '../data/indiaLocations.ts';
 import {
   getWorkers,
   getOpenJobs,
@@ -22,7 +24,6 @@ import {
 import { PROFESSION_LABELS } from '../types/index.ts';
 import type { Profession } from '../types/index.ts';
 import { useLanguage } from '../i18n/useLanguage.ts';
-import { INDIAN_LANGUAGES } from '../i18n/languages.ts';
 
 const PROFESSIONS = Object.keys(PROFESSION_LABELS) as Profession[];
 
@@ -31,7 +32,7 @@ export function HomePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [quickQuery, setQuickQuery] = useState('');
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => isOnboardingSkipped());
-  const { language, setLanguage, openSwitcher, t, tProfession } = useLanguage();
+  const { t, tProfession } = useLanguage();
 
   const currentUser = getCurrentUser();
   const forceSetup = searchParams.get('setup') === 'voice';
@@ -75,67 +76,17 @@ export function HomePage() {
     navigate(trimmed ? `/hire?q=${encodeURIComponent(trimmed)}` : '/hire');
   }
 
-  const featuredLanguages = INDIAN_LANGUAGES.slice(0, 6);
-
   return (
     <div className="space-y-10 sm:space-y-14">
-      {/* Immediate Native-Script Multilingual Access Strip */}
-      <section
-        aria-label={t('nav.language')}
-        className="bg-white rounded-xl border border-surface-300 p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-      >
-        <div className="flex items-center gap-2 text-xs font-semibold text-ink-700 shrink-0">
-          <Globe size={15} className="text-primary-700" aria-hidden="true" />
-          <span>{t('home.chooseLangBanner')}:</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {featuredLanguages.map((item) => {
-            const active = language === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setLanguage(item.id, true)}
-                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer
-                  ${active
-                    ? 'bg-primary-700 text-white border-primary-800'
-                    : 'bg-surface-50 text-ink-800 border-surface-300 hover:border-primary-500'
-                  }`}
-              >
-                {item.nativeName}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={openSwitcher}
-            className="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-primary-50 text-primary-800 border border-primary-200 hover:bg-primary-100 inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Mic size={13} aria-hidden="true" />
-            <span>+6 / Voice Switch</span>
-          </button>
-          {!currentUser && (
-            <button
-              type="button"
-              onClick={() => {
-                setOnboardingSkipped(false);
-                setOnboardingDismissed(false);
-              }}
-              className="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold bg-primary-700 text-white hover:bg-primary-800 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Mic size={13} aria-hidden="true" />
-              <span>Voice Setup</span>
-            </button>
-          )}
-        </div>
-      </section>
-
       {/* Asymmetric Editorial + Directory Hero */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
         <div className="lg:col-span-7 space-y-6">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary-700">
-            <MapPin size={14} aria-hidden="true" />
-            <span>{t('home.eyebrow')}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary-700">
+              <MapPin size={14} aria-hidden="true" />
+              <span>Pan-India Voice Marketplace</span>
+            </div>
+            <LocationIndicator compact />
           </div>
 
           <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold text-ink-900 leading-[1.12] tracking-[-0.02em]">
@@ -164,19 +115,24 @@ export function HomePage() {
             </Link>
           </div>
 
-          <div className="pt-3 border-t border-surface-300 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-500">
-            <span className="font-semibold text-ink-700">{t('nav.area')}:</span>
-            <span>Chittoor Town</span>
-            <span aria-hidden="true">·</span>
-            <span>Tirupati Road</span>
-            <span aria-hidden="true">·</span>
-            <span>Kuppam</span>
-            <span aria-hidden="true">·</span>
-            <span>Palamaner</span>
-            <span aria-hidden="true">·</span>
-            <span>Puttur</span>
-            <span aria-hidden="true">·</span>
-            <span>Madanapalle</span>
+          <div className="pt-3 border-t border-surface-300 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-ink-700">Popular Cities Across India:</span>
+              <Link to="/find-work?scope=india" className="text-primary-700 font-semibold hover:underline">
+                Jobs across India →
+              </Link>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {POPULAR_INDIAN_CITIES.slice(0, 8).map((item) => (
+                <Link
+                  key={item.city}
+                  to={`/hire?city=${encodeURIComponent(item.city)}`}
+                  className="px-2.5 py-1 rounded-md bg-white border border-surface-300 text-ink-700 hover:border-primary-500 hover:text-primary-800 transition-colors"
+                >
+                  {item.city}
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
 

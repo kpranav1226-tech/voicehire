@@ -24,6 +24,10 @@ import {
   getCustomers,
   saveCustomer,
   getJobById,
+  getSavedLocation,
+  saveUserLocation,
+  searchWorkers,
+  searchJobs,
 } from '../store/index.ts';
 import {
   acceptBooking,
@@ -529,27 +533,35 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           }
 
           case 'search_workers': {
-            let list = getWorkers();
-            if (act.profession) list = list.filter((w) => w.profession === act.profession);
-            if (act.availableOnly) list = list.filter((w) => w.availability === 'available');
-
+            let list = searchWorkers('', {
+              profession: act.profession || undefined,
+              city: act.city,
+              state: act.state,
+              location: !act.city && !act.state ? act.location : undefined,
+              scope: act.scope,
+              availability: act.availableOnly ? 'available' : undefined,
+            });
             let usedNearbyFallback = false;
-            if (act.location) {
-              const loc = act.location.toLowerCase();
-              const exactLoc = list.filter((w) => w.location.toLowerCase().includes(loc));
-              if (exactLoc.length > 0) {
-                list = exactLoc;
-              } else if (list.length > 0) {
+            if (list.length === 0 && (act.city || act.location)) {
+              const broader = searchWorkers('', {
+                profession: act.profession || undefined,
+                scope: 'india',
+              });
+              if (broader.length > 0) {
+                list = broader;
                 usedNearbyFallback = true;
-              } else {
-                list = [];
               }
             }
             if (act.limit && act.limit > 0) list = list.slice(0, act.limit);
 
             setActiveWorkers(list);
             setFocusedWorkerIndex(0);
-            navigate('/hire');
+            const params = new URLSearchParams();
+            if (act.profession) params.set('profession', act.profession);
+            if (act.city) params.set('city', act.city);
+            else if (act.state) params.set('state', act.state);
+            if (act.scope === 'india') params.set('scope', 'india');
+            navigate(`/hire${params.toString() ? `?${params.toString()}` : ''}`);
 
             if (list.length === 0) {
               replyWithVoice(getAssistantPhrase(language, 'noWorkersFound'));
@@ -692,23 +704,24 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             break;
 
           case 'search_jobs': {
-            let matches = getOpenJobs();
-            if (act.profession) {
-              matches = matches.filter((j) => j.category === act.profession);
-            }
-            if (act.location) {
-              const locLower = act.location.toLowerCase();
-              const locMatches = matches.filter(
-                (j) =>
-                  j.location.toLowerCase().includes(locLower) ||
-                  locLower.includes(j.location.toLowerCase()) ||
-                  (locLower.includes('chittoor') && j.location.toLowerCase().includes('chittoor'))
-              );
-              if (locMatches.length > 0) matches = locMatches;
-            }
+            const savedLoc = getSavedLocation();
+            const targetCity = act.city ?? (act.useSavedCity ? savedLoc.city : undefined);
+            const targetState = act.state ?? (act.useSavedCity ? savedLoc.state : undefined);
+            const matches = searchJobs('', {
+              profession: act.profession || undefined,
+              city: targetCity,
+              state: targetState,
+              location: !targetCity && !targetState ? act.location : undefined,
+              scope: act.scope,
+            });
             setActiveJobs(matches);
             setFocusedJobIndex(0);
-            navigate('/find-work');
+            const params = new URLSearchParams();
+            if (act.profession) params.set('profession', act.profession);
+            if (targetCity) params.set('city', targetCity);
+            else if (targetState) params.set('state', targetState);
+            if (act.scope === 'india') params.set('scope', 'india');
+            navigate(`/find-work${params.toString() ? `?${params.toString()}` : ''}`);
             if (matches.length === 0) {
               speakReply(getAssistantPhrase(language, 'noJobsFound'));
             } else {
@@ -951,12 +964,25 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           case 'update_location_direct':
             if (currentUser?.role === 'worker') {
               const w = getWorkerById(currentUser.id);
-              if (w) saveWorker({ ...w, location: act.location });
+              if (w) saveWorker({ ...w, location: act.location, city: act.city, state: act.state });
             } else if (currentUser?.role === 'customer') {
               const c = getCustomers().find((x) => x.id === currentUser.id);
-              if (c) saveCustomer({ ...c, location: act.location });
+              if (c) saveCustomer({ ...c, location: act.location, city: act.city, state: act.state });
             }
-            setUserLocation({ status: 'manual', locality: act.location, source: 'manual' });
+            saveUserLocation({
+              city: act.city,
+              state: act.state,
+              locality: act.location !== 'All India' ? act.location : undefined,
+              source: 'voice',
+              scope: act.scope ?? (act.city ? 'local' : act.state ? 'state' : 'india'),
+            });
+            setUserLocation({
+              status: 'manual',
+              locality: act.location,
+              city: act.city,
+              state: act.state,
+              source: 'manual',
+            });
             speakReply(plan.replyText);
             break;
 

@@ -20,6 +20,7 @@ import { localizeBookingStatus, localizeAvailability, localizeJob, localizeLocat
 import { analyzeMultilingualQuery } from './multilingualNlu.ts';
 import { formatQaTemplate } from './qaTemplates.ts';
 import { matchWorkersToJob } from '../engine/matching.ts';
+import { parseLocationFromSpeech } from '../data/indiaLocations.ts';
 
 export type PendingProposal =
   | { type: 'navigate'; path: string; label: string };
@@ -78,7 +79,7 @@ export type AssistantAction =
   | { type: 'navigate'; path: string }
   | { type: 'go_back' }
   | { type: 'switch_language'; language: Language }
-  | { type: 'search_jobs'; profession?: Profession | ''; location?: string; nearbyOnly?: boolean }
+  | { type: 'search_jobs'; profession?: Profession | ''; location?: string; city?: string; state?: string; scope?: 'local' | 'state' | 'india'; nearbyOnly?: boolean; useSavedCity?: boolean }
   | { type: 'search_nearby_gps'; profession?: Profession | '' }
   | { type: 'focus_job'; index: number }
   | { type: 'read_job_details'; index: number }
@@ -89,7 +90,7 @@ export type AssistantAction =
   | { type: 'propose_cancel_job'; job: Job }
   | { type: 'show_bookings' }
   | { type: 'propose_cancel_booking'; booking: Booking }
-  | { type: 'update_location_direct'; location: string }
+  | { type: 'update_location_direct'; location: string; city?: string; state?: string; scope?: 'local' | 'state' | 'india' }
   | { type: 'update_profile_fields'; patch: ProfilePatch }
   | { type: 'read_profile' }
   | { type: 'propose_update_name'; newName: string }
@@ -98,7 +99,7 @@ export type AssistantAction =
   | { type: 'start_customer_registration'; utterance: string }
   | { type: 'start_job_posting'; utterance: string }
   | { type: 'advance_workflow'; utterance: string }
-  | { type: 'search_workers'; profession?: Profession | ''; location?: string; availableOnly?: boolean; limit?: number }
+  | { type: 'search_workers'; profession?: Profession | ''; location?: string; city?: string; state?: string; scope?: 'local' | 'state' | 'india'; availableOnly?: boolean; limit?: number }
   | { type: 'focus_worker'; index: number }
   | { type: 'read_worker_details'; index: number }
   | { type: 'propose_confirm_booking'; booking: Booking }
@@ -307,6 +308,7 @@ export function planAssistantResponse(
     !/\bjobs?\b/i.test(lower)
   ) {
     const parsedW = parseWorkerJobSearchSpeech(text);
+    const locParsed = parseLocationFromSpeech(text);
     const ext = resolveExtendedProfession(lower);
     const numMatch = lower.match(/\b(\d+|one|two|three|four|five)\b/);
     const wordToNum: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
@@ -316,7 +318,10 @@ export function planAssistantResponse(
       action: {
         type: 'search_workers',
         profession: parsedW.profession || ext.profession || '',
-        location: parsedW.location,
+        location: locParsed.city ?? locParsed.state ?? parsedW.location,
+        city: locParsed.city,
+        state: locParsed.state,
+        scope: locParsed.isAllIndia ? 'india' : locParsed.city ? 'local' : locParsed.state ? 'state' : undefined,
         availableOnly: /\bavailable|today|tomorrow|now\b/i.test(lower),
         limit,
       },
@@ -470,9 +475,16 @@ export function planAssistantResponse(
 
     if (summaryParts.length > 0) {
       if (Object.keys(patch).length === 1 && patch.location) {
+        const locParsed = parseLocationFromSpeech(patch.location);
         return {
           replyText: formatAssistantTemplate(lang, 'updatedLocation', { location: localizeLocation(patch.location, lang) }),
-          action: { type: 'update_location_direct', location: patch.location },
+          action: {
+            type: 'update_location_direct',
+            location: patch.location,
+            city: locParsed.city,
+            state: locParsed.state,
+            scope: locParsed.isAllIndia ? 'india' : locParsed.city ? 'local' : locParsed.state ? 'state' : undefined,
+          },
         };
       }
       return {
@@ -602,7 +614,36 @@ export function planAssistantResponse(
     };
   }
 
-  // 8. Nearby / Job search & multi-turn search refinement
+  // 8. Nearby / Pan-India / City / State Location & Job Search
+  if (
+    /\b(?:change|set|update)\s+(?:my\s+)?location\s+to\s+(.+)/i.test(lower) ||
+    /\b(?:i live in|my location is|i am from)\s+(.+)/i.test(lower) ||
+    /^(?:search|all)\s+(?:across\s+)?india$/i.test(lower)
+  ) {
+    const locParsed = parseLocationFromSpeech(text);
+    if (locParsed.isAllIndia) {
+      return {
+        replyText: formatAssistantTemplate(lang, 'updatedLocation', { location: 'All India' }),
+        action: { type: 'update_location_direct', location: 'All India', scope: 'india' },
+      };
+    }
+    const targetLabel = locParsed.city ?? locParsed.state;
+    if (targetLabel) {
+      return {
+        replyText: formatAssistantTemplate(lang, 'updatedLocation', {
+          location: localizeLocation(targetLabel, lang),
+        }),
+        action: {
+          type: 'update_location_direct',
+          location: targetLabel,
+          city: locParsed.city,
+          state: locParsed.state,
+          scope: locParsed.city ? 'local' : 'state',
+        },
+      };
+    }
+  }
+
   if (/\b(jobs? near me|work near me|find (?:available )?jobs? near me)\b/i.test(lower)) {
     const parsed = parseWorkerJobSearchSpeech(text);
     return {
@@ -618,17 +659,29 @@ export function planAssistantResponse(
       updatedSearchContext: { ...ctx.searchContext, nearbyOnly: true },
     };
   }
-  if (/\b(show|find|i want to work|looking for)\b.*\b(jobs?|work|painter|electrician|plumber|carpenter|decorator|helper)\b/i.test(lower)) {
+  if (
+    /\b(show|find|search|i want to work|looking for)\b.*\b(jobs?|work|painter|electrician|plumber|carpenter|decorator|helper|india)\b/i.test(lower) ||
+    /\b(jobs? in my city|across india)\b/i.test(lower)
+  ) {
     const parsed = parseWorkerJobSearchSpeech(text);
+    const locParsed = parseLocationFromSpeech(text);
+    const useSavedCity = /\b(my city|my area|my location)\b/i.test(lower);
     return {
       replyText: '',
       action: {
         type: 'search_jobs',
         profession: parsed.profession,
-        location: parsed.location,
+        location: locParsed.city ?? locParsed.state ?? parsed.location,
+        city: locParsed.city,
+        state: locParsed.state,
+        scope: locParsed.isAllIndia ? 'india' : locParsed.city ? 'local' : locParsed.state ? 'state' : undefined,
         nearbyOnly: false,
+        useSavedCity,
       },
-      updatedSearchContext: { profession: parsed.profession, location: parsed.location },
+      updatedSearchContext: {
+        profession: parsed.profession,
+        location: locParsed.city ?? locParsed.state ?? parsed.location,
+      },
     };
   }
 
