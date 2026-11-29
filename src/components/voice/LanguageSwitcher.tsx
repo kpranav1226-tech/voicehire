@@ -83,8 +83,8 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
 
   const [manualCommand, setManualCommand] = useState('');
   const [languageSearch, setLanguageSearch] = useState('');
-  const [selectedVoiceURI, setSelectedVoiceURI] = useState<string>(() => getPreferredVoiceURI(language) ?? '');
-  const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
+  const [selectedVoicesByLang, setSelectedVoicesByLang] = useState<Partial<Record<Language, string>>>({});
+  const [previewingVoiceURI, setPreviewingVoiceURI] = useState<string | null>(null);
   const [speechSettings, setSpeechSettings] = useState<SpeechSettings>(getSpeechSettings);
   const [micTestState, setMicTestState] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
   const [micLevel, setMicLevel] = useState(0);
@@ -233,81 +233,143 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
         </button>
       </div>
 
-      {/* Honest TTS availability indicator + Voice Preview & Selection */}
-      <div className="rounded-xl border border-surface-300 bg-white p-3.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-ink-700 flex items-center gap-1.5">
-            <Volume2 size={14} className="shrink-0 text-primary-700" aria-hidden="true" />
-            <span>
-              {ttsStatus.hasNativeVoice
-                ? `${t('lang.ttsAvailable')} (${ttsStatus.voiceName})`
-                : t('lang.ttsUnavailable')}
-            </span>
-          </p>
-          {availableVoices.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant={isPreviewingVoice ? 'danger' : 'outline'}
-              onClick={() => {
-                if (isPreviewingVoice) {
-                  stopSpeaking();
-                  setIsPreviewingVoice(false);
-                } else {
-                  setIsPreviewingVoice(true);
-                  const started = speakInLanguage(
-                    formatVoicePreviewSentence(language),
-                    language,
-                    {
-                      voiceURI: selectedVoiceURI || undefined,
-                      rate: speechSettings.rate,
-                      pitch: speechSettings.pitch,
-                      volume: speechSettings.volume,
-                      onEnd: () => setIsPreviewingVoice(false),
-                    }
-                  );
-                  if (!started) setIsPreviewingVoice(false);
-                }
-              }}
-            >
-              {isPreviewingVoice ? (
-                <><Square size={12} fill="currentColor" className="mr-1.5" aria-hidden="true" />Stop Preview</>
-              ) : (
-                <><Volume2 size={13} className="mr-1.5" aria-hidden="true" />Preview Voice</>
-              )}
-            </Button>
-          )}
-        </div>
+      {/* Speech Output (Text-to-Speech) — Voice Selection, Per-Voice Preview & Quality */}
+      {(() => {
+        const storedURI = selectedVoicesByLang[language] ?? getPreferredVoiceURI(language) ?? '';
+        const activeVoiceItem =
+          availableVoices.find((item) => item.voice.voiceURI === storedURI) ?? availableVoices[0];
+        const activeVoiceURI = activeVoiceItem?.voice.voiceURI ?? '';
+        const isMainPreviewing = previewingVoiceURI !== null && previewingVoiceURI === activeVoiceURI;
 
-        {availableVoices.length > 0 ? (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <label htmlFor="voice-select" className="text-xs font-medium text-ink-500 shrink-0">
-              Assistant Voice:
-            </label>
-            <select
-              id="voice-select"
-              value={selectedVoiceURI || availableVoices[0].voice.voiceURI}
-              onChange={(e) => {
-                const uri = e.target.value;
-                setSelectedVoiceURI(uri);
-                setPreferredVoiceURI(language, uri);
-              }}
-              className="flex-1 min-h-[38px] text-xs px-2.5 py-1.5 rounded-lg border border-surface-300 bg-surface-50 text-ink-900 cursor-pointer"
-            >
-              {availableVoices.map((item, idx) => (
-                <option key={item.voice.voiceURI} value={item.voice.voiceURI}>
-                  {idx === 0 ? '★ ' : ''}
-                  {item.voice.name} ({item.voice.lang}) — {item.reason}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <p className="text-[11px] text-amber-900 bg-accent-amber-light border border-amber-200 rounded-lg px-2.5 py-2">
-            To hear native {languageMeta.englishName} speech on Windows, install the {languageMeta.englishName} speech pack in{' '}
-            <strong>Settings → Time &amp; language → Speech → Add voices</strong>, or open VoiceHire in Android Chrome.
-          </p>
-        )}
+        const triggerVoicePreview = (voiceURI: string) => {
+          if (previewingVoiceURI === voiceURI) {
+            stopSpeaking();
+            setPreviewingVoiceURI(null);
+            return;
+          }
+          setPreviewingVoiceURI(voiceURI);
+          const started = speakInLanguage(formatVoicePreviewSentence(language), language, {
+            voiceURI,
+            rate: speechSettings.rate,
+            pitch: speechSettings.pitch,
+            volume: speechSettings.volume,
+            onEnd: () => setPreviewingVoiceURI(null),
+            onError: () => setPreviewingVoiceURI(null),
+          });
+          if (!started) setPreviewingVoiceURI(null);
+        };
+
+        return (
+          <div className="rounded-xl border border-surface-300 bg-white p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+                  Speech Output (Text-to-Speech)
+                </p>
+                <p className="text-xs text-ink-700 flex items-center gap-1.5">
+                  <Volume2 size={14} className="shrink-0 text-primary-700" aria-hidden="true" />
+                  <span>
+                    {activeVoiceItem
+                      ? activeVoiceItem.matchType === 'fallback'
+                        ? `Using fallback voice: ${activeVoiceItem.voice.name} (${activeVoiceItem.voice.lang}) — no ${languageMeta.englishName} OS voice installed`
+                        : `Voice active: ${activeVoiceItem.voice.name} (${activeVoiceItem.voice.lang})`
+                      : ttsStatus.supported
+                        ? 'No speech synthesis voices found in this browser (speechSynthesis.getVoices() returned 0 voices). Text display remains active.'
+                        : t('lang.ttsUnavailable')}
+                  </span>
+                </p>
+              </div>
+              {activeVoiceItem && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isMainPreviewing ? 'danger' : 'outline'}
+                  onClick={() => triggerVoicePreview(activeVoiceURI)}
+                >
+                  {isMainPreviewing ? (
+                    <><Square size={12} fill="currentColor" className="mr-1.5" aria-hidden="true" />Stop Preview</>
+                  ) : (
+                    <><Volume2 size={13} className="mr-1.5" aria-hidden="true" />Preview Voice</>
+                  )}
+                </Button>
+              )}
+            </div>
+
+            {availableVoices.length > 0 ? (
+              <div className="space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <label htmlFor="voice-select" className="text-xs font-medium text-ink-500 shrink-0">
+                    Assistant Voice:
+                  </label>
+                  <select
+                    id="voice-select"
+                    value={activeVoiceURI}
+                    onChange={(e) => {
+                      const uri = e.target.value;
+                      setSelectedVoicesByLang((prev) => ({ ...prev, [language]: uri }));
+                      setPreferredVoiceURI(language, uri);
+                    }}
+                    className="flex-1 min-h-[38px] text-xs px-2.5 py-1.5 rounded-lg border border-surface-300 bg-surface-50 text-ink-900 cursor-pointer"
+                  >
+                    {availableVoices.map((item, idx) => (
+                      <option key={item.voice.voiceURI} value={item.voice.voiceURI}>
+                        {idx === 0 ? '★ ' : ''}
+                        {item.voice.name} ({item.voice.lang}) — {item.reason}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Per-voice preview list */}
+                <div className="max-h-40 overflow-y-auto rounded-lg border border-surface-200 divide-y divide-surface-200 bg-surface-50">
+                  {availableVoices.map((item, idx) => {
+                    const isSelected = item.voice.voiceURI === activeVoiceURI;
+                    const isRowPlaying = previewingVoiceURI === item.voice.voiceURI;
+                    return (
+                      <div
+                        key={item.voice.voiceURI}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedVoicesByLang((prev) => ({ ...prev, [language]: item.voice.voiceURI }));
+                            setPreferredVoiceURI(language, item.voice.voiceURI);
+                          }}
+                          className="min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <span className={`font-medium truncate block ${isSelected ? 'text-primary-800' : 'text-ink-800'}`}>
+                            {idx === 0 ? '★ ' : ''}{item.voice.name}{' '}
+                            <span className="text-ink-500 font-normal">({item.voice.lang})</span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => triggerVoicePreview(item.voice.voiceURI)}
+                          aria-label={isRowPlaying ? `Stop ${item.voice.name}` : `Preview ${item.voice.name}`}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer shrink-0 ${
+                            isRowPlaying
+                              ? 'border-accent-red bg-red-50 text-accent-red'
+                              : 'border-surface-300 bg-white text-ink-700 hover:bg-surface-100'
+                          }`}
+                        >
+                          {isRowPlaying ? (
+                            <><Square size={10} fill="currentColor" aria-hidden="true" />Stop</>
+                          ) : (
+                            <><Volume2 size={11} aria-hidden="true" />Preview</>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-amber-900 bg-accent-amber-light border border-amber-200 rounded-lg px-2.5 py-2">
+                To hear native {languageMeta.englishName} speech on Windows, install the {languageMeta.englishName} speech pack in{' '}
+                <strong>Settings → Time &amp; language → Speech → Add voices</strong>, or open VoiceHire in Google Chrome / Android Chrome.
+              </p>
+            )}
 
         {/* Voice Quality Settings (Rate, Pitch, Volume + Reset) */}
         <div className="pt-2.5 border-t border-surface-200 space-y-2.5">
@@ -386,36 +448,41 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
             </label>
           </div>
         </div>
+      </div>
+        );
+      })()}
 
-        {/* Physical Microphone Hardware Check */}
-        <div className="pt-2 border-t border-surface-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[11px] text-ink-500 min-w-0 flex-1">
-            {micTestMessage ? (
-              <span className={micTestState === 'error' ? 'text-accent-red font-medium' : 'text-ink-700'}>
-                {micTestMessage}
-              </span>
-            ) : (
-              <span>Verify physical microphone access &amp; audio input level on this device.</span>
-            )}
-            {micTestState === 'testing' && (
-              <div className="mt-1.5 w-full max-w-xs h-1.5 bg-surface-200 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-primary-600 transition-all duration-75"
-                  style={{ width: `${micLevel}%` }}
-                />
-              </div>
-            )}
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant={micTestState === 'testing' ? 'danger' : 'outline'}
-            onClick={handleToggleMicHardwareTest}
-          >
-            <Mic size={13} className="mr-1.5" aria-hidden="true" />
-            {micTestState === 'testing' ? 'Stop Mic Test' : 'Test Microphone'}
-          </Button>
+      {/* Separate Microphone Input Hardware Test (distinct from TTS Output) */}
+      <div className="rounded-xl border border-surface-300 bg-white p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] text-ink-500 min-w-0 flex-1 space-y-0.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+            Microphone Input Test (Audio &amp; Speech Recognition)
+          </p>
+          {micTestMessage ? (
+            <span className={micTestState === 'error' ? 'text-accent-red font-medium block' : 'text-ink-700 block'}>
+              {micTestMessage}
+            </span>
+          ) : (
+            <span className="block">Verify physical microphone access &amp; audio input level separately from speaker output.</span>
+          )}
+          {micTestState === 'testing' && (
+            <div className="mt-1.5 w-full max-w-xs h-1.5 bg-surface-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-primary-600 transition-all duration-75"
+                style={{ width: `${micLevel}%` }}
+              />
+            </div>
+          )}
         </div>
+        <Button
+          type="button"
+          size="sm"
+          variant={micTestState === 'testing' ? 'danger' : 'outline'}
+          onClick={handleToggleMicHardwareTest}
+        >
+          <Mic size={13} className="mr-1.5" aria-hidden="true" />
+          {micTestState === 'testing' ? 'Stop Mic Test' : 'Test Microphone'}
+        </Button>
       </div>
 
       {/* Voice Language Switch Box */}

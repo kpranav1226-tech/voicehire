@@ -806,7 +806,11 @@ export function VoiceOnboarding({ onSkipToMarketplace }: VoiceOnboardingProps) {
             </h1>
             <p className="text-xs text-ink-500 mt-1 flex items-center gap-1.5">
               <Volume2 size={13} aria-hidden="true" />
-              {ttsStatus.hasNativeVoice ? t('lang.ttsAvailable') : t('lang.ttsUnavailable')}
+              {ttsStatus.hasNativeVoice
+                ? ttsStatus.matchType === 'fallback'
+                  ? `Fallback voice: ${ttsStatus.voiceName} (${ttsStatus.voiceLang})`
+                  : `${t('lang.ttsAvailable')} — ${ttsStatus.voiceName} (${ttsStatus.voiceLang})`
+                : t('lang.ttsUnavailable')}
             </p>
           </div>
 

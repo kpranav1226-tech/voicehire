@@ -15,6 +15,7 @@ import {
   type RankedVoice,
   type SpeechOptions,
   type SpeechSettings,
+  type VoiceMatchType,
 } from './speechEngine.ts';
 
 export {
@@ -23,12 +24,15 @@ export {
   saveSpeechSettings,
   resetSpeechSettings,
   type SpeechSettings,
+  type VoiceMatchType,
 };
 
 export interface TtsAvailability {
   supported: boolean;
   hasNativeVoice: boolean;
+  matchType: VoiceMatchType;
   voiceName?: string;
+  voiceLang?: string;
   langCode: string;
 }
 
@@ -47,13 +51,19 @@ export function findVoiceForLanguage(lang: Language): SpeechSynthesisVoice | nul
 export function getTtsAvailability(lang: Language): TtsAvailability {
   const langCode = getSpeechLocaleForLanguage(lang);
   if (!isTtsSupported()) {
-    return { supported: false, hasNativeVoice: false, langCode };
+    return { supported: false, hasNativeVoice: false, matchType: 'none', langCode };
   }
-  const voice = findVoiceForLanguage(lang);
+  const ranked = listVoicesForLanguage(lang);
+  const selected = findVoiceForLanguage(lang);
+  const selectedRanked = selected
+    ? ranked.find((r) => r.voice.voiceURI === selected.voiceURI) ?? ranked[0]
+    : undefined;
   return {
     supported: true,
-    hasNativeVoice: voice !== null,
-    voiceName: voice?.name,
+    hasNativeVoice: Boolean(selectedRanked),
+    matchType: selectedRanked ? selectedRanked.matchType : 'none',
+    voiceName: selectedRanked?.voice.name,
+    voiceLang: selectedRanked?.voice.lang,
     langCode,
   };
 }

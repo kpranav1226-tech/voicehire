@@ -16,7 +16,7 @@ export interface SpeechSettings {
 }
 
 export const DEFAULT_SPEECH_SETTINGS: SpeechSettings = {
-  rate: 0.98,
+  rate: 0.95,
   pitch: 1.0, // Keep pitch neutral by default; prioritize natural voice over artificial pitch shift
   volume: 1.0,
 };
@@ -32,10 +32,13 @@ export interface SpeechOptions {
   onError?: (reason: string) => void;
 }
 
+export type VoiceMatchType = 'exact' | 'language' | 'fallback' | 'none';
+
 export interface RankedVoice {
   voice: SpeechSynthesisVoice;
   score: number;
   tier: 1 | 2 | 3 | 4 | 5;
+  matchType: VoiceMatchType;
   reason: string;
 }
 
@@ -77,29 +80,48 @@ const LOWER_PRIORITY_TOKENS = [
 export function scoreVoiceNaturalness(
   voice: Pick<SpeechSynthesisVoice, 'name' | 'lang' | 'localService'>,
   targetLocale: string
-): { score: number; tier: 1 | 2 | 3 | 4 | 5; reason: string } {
+): { score: number; tier: 1 | 2 | 3 | 4 | 5; matchType: VoiceMatchType; reason: string } {
   const nameLower = voice.name.toLowerCase();
-  const voiceLang = voice.lang.toLowerCase();
+  const voiceLang = (voice.lang || '').toLowerCase();
   const targetLower = targetLocale.toLowerCase();
   const shortTarget = targetLower.split('-')[0];
 
   const isExactLocale = voiceLang === targetLower;
   const isSameLanguage = voiceLang.startsWith(`${shortTarget}-`) || voiceLang === shortTarget;
 
-  if (!isExactLocale && !isSameLanguage) {
-    return { score: -100, tier: 5, reason: 'different language' };
-  }
-
-  let score = isExactLocale ? 50 : 30;
-  const reasons: string[] = [isExactLocale ? `exact locale ${voice.lang}` : `language ${voice.lang}`];
-
   const isHighQuality = HIGH_QUALITY_TOKENS.some((tok) => nameLower.includes(tok));
   const isFeminineHint = FEMININE_HINT_TOKENS.some((tok) => nameLower.includes(tok));
   const isLowerPriority = LOWER_PRIORITY_TOKENS.some((tok) => nameLower.includes(tok));
 
-  if (shortTarget === 'en' && voiceLang === 'en-in') {
-    score += 18;
-    reasons.push('Indian English');
+  if (!isExactLocale && !isSameLanguage) {
+    let fallbackScore = -25;
+    let fallbackReason = `fallback voice (${voice.lang || 'default'})`;
+    if (voiceLang === 'en-in') {
+      fallbackScore = -10;
+      fallbackReason = 'Indian English fallback';
+    } else if (voiceLang.startsWith('en-') || voiceLang === 'en') {
+      fallbackScore = voiceLang === 'en-us' ? -14 : voiceLang === 'en-gb' ? -16 : -13;
+      fallbackReason = `English fallback (${voice.lang})`;
+    }
+    if (isHighQuality) fallbackScore += 4;
+    if (isFeminineHint) fallbackScore += 2;
+    if (isLowerPriority) fallbackScore -= 4;
+    return { score: fallbackScore, tier: 5, matchType: 'fallback', reason: fallbackReason };
+  }
+
+  let score = isExactLocale ? 60 : 45;
+  const reasons: string[] = [isExactLocale ? `exact locale ${voice.lang}` : `language ${voice.lang}`];
+
+  // English hierarchy: en-IN > other English > en-US > en-GB
+  if (shortTarget === 'en') {
+    if (voiceLang === 'en-in') {
+      score += 18;
+      reasons.push('Indian English');
+    } else if (voiceLang === 'en-us') {
+      score -= 2;
+    } else if (voiceLang === 'en-gb') {
+      score -= 4;
+    }
   }
   if (isHighQuality) {
     score += 30;
@@ -126,6 +148,7 @@ export function scoreVoiceNaturalness(
   return {
     score,
     tier,
+    matchType: isExactLocale ? 'exact' : 'language',
     reason: reasons.join(', '),
   };
 }
@@ -252,14 +275,17 @@ class BrowserSpeechEngineImpl implements SpeechEngine {
   getAvailableVoices(lang: Language): RankedVoice[] {
     const targetLocale = getSpeechLocaleForLanguage(lang);
     const voices = this.getVoicesCached();
+    if (voices.length === 0) return [];
 
-    return voices
+    const scored = voices
       .map((voice) => {
-        const { score, tier, reason } = scoreVoiceNaturalness(voice, targetLocale);
-        return { voice, score, tier, reason };
+        const { score, tier, matchType, reason } = scoreVoiceNaturalness(voice, targetLocale);
+        return { voice, score, tier, matchType, reason };
       })
-      .filter((item) => item.score > -50)
       .sort((a, b) => b.score - a.score);
+
+    const languageMatches = scored.filter((item) => item.matchType !== 'fallback');
+    return languageMatches.length > 0 ? languageMatches : scored;
   }
 
   selectBestVoice(lang: Language, preferredVoiceURI?: string): SpeechSynthesisVoice | null {

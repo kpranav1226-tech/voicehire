@@ -85,10 +85,24 @@ test('voice naturalness ranking prefers Indian English natural feminine voices o
 
   assert.ok(s1.score > s2.score);
   assert.equal(s1.tier, 1);
+  assert.equal(s1.matchType, 'exact');
+  assert.equal(s2.matchType, 'language');
+  assert.equal(s3.matchType, 'fallback');
   assert.ok(s3.score < 0);
   assert.ok(DEFAULT_SPEECH_SETTINGS.rate >= 0.9 && DEFAULT_SPEECH_SETTINGS.rate <= 1.05);
   assert.equal(DEFAULT_SPEECH_SETTINGS.pitch, 1.0);
   assert.equal(DEFAULT_SPEECH_SETTINGS.volume, 1.0);
+
+  // English fallback hierarchy: en-IN > other en > en-US > en-GB > non-English fallback
+  const enIn = scoreVoiceNaturalness({ name: 'Voice A', lang: 'en-IN', localService: true }, 'en-IN');
+  const enAu = scoreVoiceNaturalness({ name: 'Voice B', lang: 'en-AU', localService: true }, 'en-IN');
+  const enUs = scoreVoiceNaturalness({ name: 'Voice C', lang: 'en-US', localService: true }, 'en-IN');
+  const enGb = scoreVoiceNaturalness({ name: 'Voice D', lang: 'en-GB', localService: true }, 'en-IN');
+  const teIn = scoreVoiceNaturalness({ name: 'Voice E', lang: 'te-IN', localService: true }, 'en-IN');
+  assert.ok(enIn.score > enAu.score);
+  assert.ok(enAu.score > enUs.score);
+  assert.ok(enUs.score > enGb.score);
+  assert.ok(enGb.score > teIn.score);
 });
 
 test('SpeechFormatter converts UI currency, units, markdown, and symbols into natural speech', () => {
