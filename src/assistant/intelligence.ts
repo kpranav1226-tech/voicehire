@@ -13,12 +13,15 @@ import { parseAvailabilityChoice, parseConfirmIntent, parseNameAnswer } from '..
 import { formatRupeesSpoken } from '../engine/conversationalFormatter.ts';
 import type { CurrentUser } from '../store/index.ts';
 import type { ActiveWorkflow } from './workflows.ts';
+import { normalizeUtterance } from './textNormalizer.ts';
+import { resolveExtendedProfession } from './intentEngine.ts';
 
 export type PendingProposal =
   | { type: 'navigate'; path: string; label: string };
 
 export type PendingConfirmation =
   | { type: 'apply_job'; job: Job }
+  | { type: 'confirm_booking'; booking: Booking }
   | { type: 'cancel_job'; job: Job }
   | { type: 'cancel_booking'; booking: Booking }
   | { type: 'update_profile_name'; newName: string }
@@ -94,6 +97,7 @@ export type AssistantAction =
   | { type: 'focus_worker'; index: number }
   | { type: 'read_worker_details'; index: number }
   | { type: 'propose_confirm_booking'; booking: Booking }
+  | { type: 'show_completed_jobs' }
   | { type: 'forward_to_form'; utterance: string };
 
 export interface AssistantPlan {
@@ -120,11 +124,12 @@ export function planAssistantResponse(
   rawUtterance: string,
   ctx: AssistantDecisionContext
 ): AssistantPlan {
-  const text = rawUtterance.trim();
+  const norm = normalizeUtterance(rawUtterance);
+  const text = norm.normalized;
   if (!text) {
     return { replyText: "I didn't hear anything. Tap the mic and try again.", action: { type: 'none' } };
   }
-  const lower = text.toLowerCase();
+  const lower = norm.lower;
 
   // 1. Immediate playback / cancel controls
   if (/^(?:stop|stop speaking|stop talking|quiet|mute|ఆపు|रुक जाओ)$/i.test(lower)) {
@@ -140,6 +145,27 @@ export function planAssistantResponse(
       nextProposal: null,
       nextConfirmation: null,
     };
+  }
+
+  // 1a. Language switching preserves active workflow
+  if (
+    /\b(change|switch|speak|use)\b.*?\b(language|telugu|hindi|tamil|kannada|malayalam|bengali|marathi|gujarati|punjabi|odia|assamese|urdu|english)\b|మాట్లాడండి|बोलो|பேசுங்கள்|ಮಾತನಾಡಿ|बोला|બોલો|ਬੋਲੋ|اردو/i.test(
+      text
+    )
+  ) {
+    const langRes = parseLanguageCommand(text);
+    if (langRes.status === 'matched') {
+      return {
+        replyText: `Switching to ${langRes.language}.`,
+        action: { type: 'switch_language', language: langRes.language },
+      };
+    }
+    if (langRes.status === 'ambiguous') {
+      return {
+        replyText: 'I heard more than one language. Which language would you like?',
+        action: { type: 'none' },
+      };
+    }
   }
 
   // 1b. Active multi-turn workflow (registration or job posting)
@@ -267,12 +293,13 @@ export function planAssistantResponse(
     return { replyText: '', action: { type: 'read_worker_details', index: ctx.focusedWorkerIndex ?? 0 } };
   }
   if (
-    /\b(?:find|show|search)\s+(?:(?:\d+|one|two|three|four|five)\s+)?(?:electricians?|plumbers?|painters?|carpenters?|decorators?|helpers?|workers?)\b/i.test(
+    /\b(?:find|show|search)\s+(?:(?:\d+|one|two|three|four|five)\s+)?(?:electricians?|plumbers?|painters?|carpenters?|decorators?|helpers?|workers?|masons?|drivers?|cleaners?|mechanics?|cooks?)\b/i.test(
       lower
     ) &&
     !/\bjobs?\b/i.test(lower)
   ) {
     const parsedW = parseWorkerJobSearchSpeech(text);
+    const ext = resolveExtendedProfession(lower);
     const numMatch = lower.match(/\b(\d+|one|two|three|four|five)\b/);
     const wordToNum: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
     const limit = numMatch ? (wordToNum[numMatch[1]] ?? Number(numMatch[1])) : undefined;
@@ -280,11 +307,26 @@ export function planAssistantResponse(
       replyText: '',
       action: {
         type: 'search_workers',
-        profession: parsedW.profession,
+        profession: parsedW.profession || ext.profession || '',
         location: parsedW.location,
         availableOnly: /\bavailable|today|tomorrow|now\b/i.test(lower),
         limit,
       },
+    };
+  }
+
+  if (/\b(?:show|view)\s+(?:my\s+)?completed\s+(?:jobs?|bookings?|work)\b/i.test(lower)) {
+    return { replyText: '', action: { type: 'show_completed_jobs' } };
+  }
+
+  if (/\b(?:confirm|accept)\s+(?:my\s+|the\s+)?booking\b/i.test(lower) && ctx.userBookings.length > 0) {
+    const targetBooking =
+      ctx.userBookings.find((b) => b.status === 'worker_selected' || b.status === 'scope_confirmed') ??
+      ctx.userBookings[0];
+    return {
+      replyText: `Should I confirm booking ${targetBooking.id}? Say confirm to proceed.`,
+      action: { type: 'propose_confirm_booking', booking: targetBooking },
+      nextConfirmation: { type: 'confirm_booking', booking: targetBooking },
     };
   }
 

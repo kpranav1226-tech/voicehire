@@ -262,7 +262,7 @@ export function FloatingVoiceAssistant() {
         <section
           aria-label="VoiceHire Assistant"
           data-testid="floating-assistant-panel"
-          className="fixed z-50 bottom-20 lg:bottom-6 right-3 sm:right-6 w-[min(370px,calc(100vw-24px))] bg-white rounded-2xl border border-surface-300 shadow-2xl overflow-hidden flex flex-col max-h-[min(520px,calc(100vh-120px))]"
+          className="fixed z-50 bottom-20 lg:bottom-6 left-3 right-3 sm:left-auto sm:right-6 sm:w-[370px] bg-white rounded-2xl border border-surface-300 shadow-2xl overflow-hidden flex flex-col max-h-[min(520px,calc(100vh-120px))]"
         >
           {/* Header */}
           <div className="px-4 py-3 bg-primary-800 text-white flex items-center justify-between gap-2">

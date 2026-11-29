@@ -259,10 +259,11 @@ export function advanceWorkflow(workflow: ActiveWorkflow, utterance: string): Wo
       };
     }
 
+    const isBareTrigger = /\b(?:create|register|make|setup|set up)\b.*\b(?:profile|account)\b/i.test(trimmed) && !/\bmy name is\b/i.test(lower);
     const res = extractWorkerFieldsFromUtterance(
       trimmed,
       draftCopy,
-      workflow.activeField ?? undefined
+      isBareTrigger ? undefined : (workflow.activeField ?? undefined)
     );
     const missing = res.nextMissingField;
 

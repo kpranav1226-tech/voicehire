@@ -11,6 +11,9 @@ import {
 } from '../src/assistant/workflows.ts';
 import { canRoleExecuteAction } from '../src/assistant/actions.ts';
 import { getAssistantPhrase, localizeAssistantReply } from '../src/assistant/i18nReplies.ts';
+import { normalizeUtterance } from '../src/assistant/textNormalizer.ts';
+import { scoreUserIntent, resolveExtendedProfession } from '../src/assistant/intentEngine.ts';
+import { canTransitionState, transitionConversationState } from '../src/assistant/stateMachine.ts';
 import { SUPPORTED_LANGUAGES } from '../src/i18n/languages.ts';
 import { computeJobDistanceKm, haversineKm, LOCALITY_COORDS } from '../src/engine/location.ts';
 
@@ -280,4 +283,32 @@ test('assistant speaks and localizes replies across all 13 supported languages',
   }
   assert.ok(localizeAssistantReply('Got it. What is your full name?', 'hindi').includes('ठीक है'));
   assert.ok(localizeAssistantReply('What is your 10-digit mobile number?', 'telugu').includes('మొబైల్'));
+});
+
+test('TextNormalizer, IntentEngine, and ConversationStateMachine work accurately', () => {
+  const refDate = new Date(2026, 10, 29);
+  const norm = normalizeUtterance('Need electrican in chittor tomorrow for three thousand rupees', refDate);
+  assert.ok(norm.normalized.includes('electrician'));
+  assert.ok(norm.normalized.includes('Chittoor'));
+  assert.ok(norm.normalized.includes('3000 rupees'));
+  assert.equal(norm.resolvedDateISO, '2026-11-30');
+
+  assert.equal(resolveExtendedProfession('need a mason').profession, 'household_helper');
+  assert.equal(resolveExtendedProfession('wall putty painter').profession, 'painter');
+
+  const intent1 = scoreUserIntent('find a painter');
+  assert.equal(intent1.intent, 'SEARCH_WORKERS');
+  assert.ok(intent1.confidence >= 0.8);
+
+  const intent2 = scoreUserIntent('show my completed jobs');
+  assert.equal(intent2.intent, 'SHOW_COMPLETED_JOBS');
+
+  assert.equal(canTransitionState('IDLE', 'LISTENING'), true);
+  assert.equal(canTransitionState('IDLE', 'EXECUTING_ACTION'), false);
+  assert.equal(transitionConversationState('PREVIEWING', 'CONFIRMATION_REQUIRED'), 'CONFIRMATION_REQUIRED');
+
+  // Language switch preserves active workflow
+  const wf = createEmptyWorkerWorkflow('english');
+  const langDuringWf = planAssistantResponse('Speak in Hindi', makeContext({ activeWorkflow: wf }));
+  assert.equal(langDuringWf.action.type, 'switch_language');
 });

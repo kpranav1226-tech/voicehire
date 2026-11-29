@@ -262,6 +262,17 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      if (conf.type === 'confirm_booking') {
+        if (conf.booking.status === 'worker_selected') {
+          acceptBooking(conf.booking.id);
+        } else if (conf.booking.status === 'scope_confirmed') {
+          transitionBooking(conf.booking.id, 'booking_confirmed');
+        }
+        speakReply(`Booking ${conf.booking.id} is confirmed! Opening Bookings.`);
+        navigate('/bookings');
+        return;
+      }
+
       if (conf.type === 'update_profile_name' && currentUser) {
         setCurrentUser({ ...currentUser, name: conf.newName });
         if (currentUser.role === 'worker') {
@@ -496,11 +507,20 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           case 'search_workers': {
             let list = getWorkers();
             if (act.profession) list = list.filter((w) => w.profession === act.profession);
+            if (act.availableOnly) list = list.filter((w) => w.availability === 'available');
+
+            let usedNearbyFallback = false;
             if (act.location) {
               const loc = act.location.toLowerCase();
-              list = list.filter((w) => w.location.toLowerCase().includes(loc));
+              const exactLoc = list.filter((w) => w.location.toLowerCase().includes(loc));
+              if (exactLoc.length > 0) {
+                list = exactLoc;
+              } else if (list.length > 0) {
+                usedNearbyFallback = true;
+              } else {
+                list = [];
+              }
             }
-            if (act.availableOnly) list = list.filter((w) => w.availability === 'available');
             if (act.limit && act.limit > 0) list = list.slice(0, act.limit);
 
             setActiveWorkers(list);
@@ -514,9 +534,29 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
                 .slice(0, 3)
                 .map((w) => `${w.name}, ${PROFESSION_LABELS[w.profession]} in ${w.location}, ${formatRupeesSpoken(w.minimumWage)} per day`)
                 .join('; ');
+              const prefix = usedNearbyFallback
+                ? `No exact match in ${act.location}, so I checked nearby Chittoor District and found ${list.length} worker${list.length > 1 ? 's' : ''}`
+                : `I found ${list.length} worker${list.length > 1 ? 's' : ''}`;
               replyWithVoice(
-                `I found ${list.length} worker${list.length > 1 ? 's' : ''}: ${names}. Say "next worker" or "tell me about this worker" for more.`
+                `${prefix}: ${names}. Say "next worker" or "tell me about this worker" for more.`
               );
+            }
+            break;
+          }
+
+          case 'show_completed_jobs': {
+            const completed = userBookings.filter(
+              (b) => b.status === 'work_completed' || b.status === 'completion_confirmed'
+            );
+            navigate('/bookings');
+            if (completed.length === 0) {
+              replyWithVoice('You do not have any completed jobs yet. Opening Bookings.');
+            } else {
+              const titles = completed
+                .slice(0, 3)
+                .map((b) => getJobById(b.jobId)?.title ?? b.id)
+                .join(', ');
+              replyWithVoice(`You have ${completed.length} completed job${completed.length > 1 ? 's' : ''}: ${titles}.`);
             }
             break;
           }
