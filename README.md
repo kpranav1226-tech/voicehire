@@ -90,10 +90,22 @@ npx vercel --prod
 
 ---
 
-## Docker Startup
+## Docker Startup (Single Command)
+
+Prerequisites: [Docker](https://docs.docker.com/get-docker/) and Docker Compose v2+.
+
+No `.env` file or secret API keys are required — VoiceHire starts directly with its full Pan-India demo dataset and browser-native voice engine.
 
 ```bash
+# Build and start VoiceHire on http://localhost:3000
 docker compose up --build
 ```
 
-Then open [http://localhost:3000](http://localhost:3000) in your browser.
+Once running:
+- Open **[http://localhost:3000](http://localhost:3000)** in Google Chrome or Microsoft Edge.
+- All React Router routes (`/language`, `/location`, `/hire`, `/find-work`, `/bookings`, `/profile`) are served with Nginx SPA fallback.
+- To stop and remove the container:
+
+```bash
+docker compose down
+```

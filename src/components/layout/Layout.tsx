@@ -13,7 +13,7 @@ import {
   Plus,
   WifiOff,
 } from 'lucide-react';
-import { getCurrentUser } from '../../store/index.ts';
+import { getCurrentUser, getWorkers } from '../../store/index.ts';
 import { useLanguage } from '../../i18n/useLanguage.ts';
 import type { TranslationKey } from '../../i18n/types.ts';
 import { LanguageTriggerButton, GlobalLanguageModal } from '../voice/LanguageSwitcher';
@@ -138,6 +138,13 @@ export function BottomNav() {
 
 export function Footer() {
   const { t } = useLanguage();
+  const availableStates = Array.from(
+    new Set(
+      getWorkers()
+        .map((w) => w.state)
+        .filter((s): s is string => Boolean(s))
+    )
+  ).sort((a, b) => a.localeCompare(b));
 
   return (
     <footer className="border-t border-surface-300 bg-surface-100 mt-12 mb-16 lg:mb-0">
@@ -166,9 +173,11 @@ export function Footer() {
           </div>
 
           <div>
-            <p className="font-semibold text-ink-900 mb-2">{t('nav.area')}</p>
+            <p className="font-semibold text-ink-900 mb-2">
+              Available Across India ({availableStates.length} States & UTs)
+            </p>
             <p className="text-ink-500 leading-relaxed">
-              Chittoor Town, Tirupati Road, Kuppam, Palamaner, Puttur, Madanapalle.
+              {availableStates.join(', ')}.
             </p>
             <p className="text-xs text-ink-500 mt-2 pt-2 border-t border-surface-300">
               {t('common.footerNotice')}

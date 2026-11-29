@@ -1,0 +1,26 @@
+# Dependencies & build output
+node_modules
+dist
+dist-ssr
+coverage
+
+# Git & local tooling
+.git
+.gitignore
+.vercel
+.vscode
+.idea
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs & OS artifacts
+logs
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
