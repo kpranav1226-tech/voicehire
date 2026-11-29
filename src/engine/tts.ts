@@ -12,6 +12,8 @@ import {
   getSpeechSettings,
   saveSpeechSettings,
   resetSpeechSettings,
+  getFallbackVoiceURI,
+  setFallbackVoiceURI,
   type RankedVoice,
   type SpeechOptions,
   type SpeechSettings,
@@ -23,6 +25,8 @@ export {
   getSpeechSettings,
   saveSpeechSettings,
   resetSpeechSettings,
+  getFallbackVoiceURI,
+  setFallbackVoiceURI,
   type SpeechSettings,
   type VoiceMatchType,
 };
@@ -42,6 +46,10 @@ export function isTtsSupported(): boolean {
 
 export function listVoicesForLanguage(lang: Language): RankedVoice[] {
   return browserSpeechEngine.getAvailableVoices(lang);
+}
+
+export function listAllSupportedDeviceVoices(): RankedVoice[] {
+  return browserSpeechEngine.getAllSupportedDeviceVoices();
 }
 
 export function findVoiceForLanguage(lang: Language): SpeechSynthesisVoice | null {

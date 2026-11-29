@@ -51,6 +51,7 @@ export interface SpeechEngine {
   readonly isNeural: boolean;
   isSupported(): boolean;
   getAvailableVoices(lang: Language): RankedVoice[];
+  getAllSupportedDeviceVoices(): RankedVoice[];
   selectBestVoice(lang: Language, preferredVoiceURI?: string): SpeechSynthesisVoice | null;
   speak(text: string, options: SpeechOptions): boolean;
   pause(): void;
@@ -61,6 +62,7 @@ export interface SpeechEngine {
 }
 
 const VOICE_PREF_PREFIX = 'voicehire_voice_pref_';
+const FALLBACK_VOICE_KEY = 'voicehire_fallback_voice_uri';
 const SETTINGS_STORAGE_KEY = 'voicehire_tts_settings';
 const SENTENCE_PAUSE_MS = 160;
 
@@ -207,6 +209,28 @@ export function setPreferredVoiceURI(lang: Language, voiceURI: string | null): v
   }
 }
 
+export function getFallbackVoiceURI(): string {
+  if (typeof localStorage === 'undefined') return '';
+  try {
+    return localStorage.getItem(FALLBACK_VOICE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setFallbackVoiceURI(voiceURI: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    if (voiceURI) {
+      localStorage.setItem(FALLBACK_VOICE_KEY, voiceURI);
+    } else {
+      localStorage.removeItem(FALLBACK_VOICE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function getSpeechSettings(): SpeechSettings {
   if (typeof localStorage === 'undefined') return { ...DEFAULT_SPEECH_SETTINGS };
   try {
@@ -289,17 +313,57 @@ class BrowserSpeechEngineImpl implements SpeechEngine {
     return compatible.sort((a, b) => b.score - a.score);
   }
 
+  /**
+   * Returns all deduplicated device voices compatible with ANY of the
+   * 13 supported VoiceHire languages (used for user-controlled fallback).
+   */
+  getAllSupportedDeviceVoices(): RankedVoice[] {
+    const voices = this.getVoicesCached();
+    if (voices.length === 0) return [];
+    const supportedIds: Language[] = [
+      'english', 'hindi', 'telugu', 'tamil', 'kannada', 'malayalam',
+      'bengali', 'marathi', 'gujarati', 'punjabi', 'odia', 'assamese', 'urdu',
+    ];
+    const seen = new Set<string>();
+    const result: RankedVoice[] = [];
+    for (const voice of voices) {
+      const matchedLang = supportedIds.find((id) => isVoiceCompatibleWithLanguage(voice, id));
+      if (!matchedLang) continue;
+      const key = voice.voiceURI || `${voice.name}|${voice.lang}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const { score, tier, matchType, reason } = scoreVoiceNaturalness(
+        voice,
+        getSpeechLocaleForLanguage(matchedLang)
+      );
+      result.push({ voice, score, tier, matchType, reason });
+    }
+    return result.sort((a, b) => b.score - a.score);
+  }
+
   selectBestVoice(lang: Language, preferredVoiceURI?: string): SpeechSynthesisVoice | null {
     const ranked = this.getAvailableVoices(lang);
-    if (ranked.length === 0) return null;
-
-    const savedURI = preferredVoiceURI ?? getPreferredVoiceURI(lang);
-    if (savedURI) {
-      const saved = ranked.find((r) => r.voice.voiceURI === savedURI);
-      if (saved) return saved.voice;
+    if (ranked.length > 0) {
+      const savedURI = preferredVoiceURI ?? getPreferredVoiceURI(lang);
+      if (savedURI) {
+        const saved = ranked.find((r) => r.voice.voiceURI === savedURI);
+        if (saved) return saved.voice;
+      }
+      return ranked[0].voice;
     }
 
-    return ranked[0].voice;
+    // Optional user-controlled fallback voice for devices missing a native voice
+    const fallbackURI = getFallbackVoiceURI();
+    if (fallbackURI) {
+      const allSupported = this.getAllSupportedDeviceVoices();
+      const match =
+        fallbackURI === 'auto'
+          ? allSupported[0]
+          : allSupported.find((r) => r.voice.voiceURI === fallbackURI);
+      if (match) return match.voice;
+    }
+
+    return null;
   }
 
   isSpeaking(): boolean {

@@ -23,11 +23,14 @@ import { useVoice } from '../../hooks/useVoice';
 import { parseLanguageCommand } from '../../engine/languageCommands.ts';
 import {
   listVoicesForLanguage,
+  listAllSupportedDeviceVoices,
   speakInLanguage,
   stopSpeaking,
   getSpeechSettings,
   saveSpeechSettings,
   resetSpeechSettings,
+  getFallbackVoiceURI,
+  setFallbackVoiceURI,
   type SpeechSettings,
 } from '../../engine/tts.ts';
 import {
@@ -85,6 +88,7 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
   const [selectedVoicesByLang, setSelectedVoicesByLang] = useState<Partial<Record<Language, string>>>({});
   const [previewingVoiceURI, setPreviewingVoiceURI] = useState<string | null>(null);
   const [showAllSupportedVoices, setShowAllSupportedVoices] = useState(false);
+  const [fallbackVoiceURI, setFallbackVoiceURIState] = useState<string>(getFallbackVoiceURI);
   const [speechSettings, setSpeechSettings] = useState<SpeechSettings>(getSpeechSettings);
   const [micTestState, setMicTestState] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
   const [micLevel, setMicLevel] = useState(0);
@@ -208,7 +212,7 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 overflow-x-hidden">
       {/* Selected Language Banner */}
       <div className="p-3.5 rounded-xl bg-primary-50 border border-primary-200 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -407,36 +411,53 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
                                 const isPlaying = previewingVoiceURI === item.voice.voiceURI;
                                 return (
                                   <div key={item.voice.voiceURI} className="flex items-center justify-between gap-2 text-[11px]">
-                                    <span className="text-ink-700 truncate">
+                                    <span className="text-ink-700 truncate flex-1 min-w-0">
                                       {idx === 0 ? '★ ' : ''}{item.voice.name} ({item.voice.lang})
                                     </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (isPlaying) {
-                                          stopSpeaking();
-                                          setPreviewingVoiceURI(null);
-                                          return;
-                                        }
-                                        setPreviewingVoiceURI(item.voice.voiceURI);
-                                        const started = speakInLanguage(formatVoicePreviewSentence(meta.id), meta.id, {
-                                          voiceURI: item.voice.voiceURI,
-                                          rate: speechSettings.rate,
-                                          pitch: speechSettings.pitch,
-                                          volume: speechSettings.volume,
-                                          onEnd: () => setPreviewingVoiceURI(null),
-                                          onError: () => setPreviewingVoiceURI(null),
-                                        });
-                                        if (!started) setPreviewingVoiceURI(null);
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-surface-300 bg-white text-ink-700 hover:bg-surface-100 cursor-pointer shrink-0"
-                                    >
-                                      {isPlaying ? (
-                                        <><Square size={9} fill="currentColor" aria-hidden="true" />Stop</>
-                                      ) : (
-                                        <><Volume2 size={10} aria-hidden="true" />Preview</>
-                                      )}
-                                    </button>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setLanguage(meta.id, false);
+                                          setSelectedVoicesByLang((prev) => ({ ...prev, [meta.id]: item.voice.voiceURI }));
+                                          setPreferredVoiceURI(meta.id, item.voice.voiceURI);
+                                        }}
+                                        className={`px-2 py-0.5 rounded border text-[11px] font-medium cursor-pointer ${
+                                          language === meta.id && activeVoiceURI === item.voice.voiceURI
+                                            ? 'border-primary-600 bg-primary-50 text-primary-800'
+                                            : 'border-surface-300 bg-white text-ink-700 hover:bg-surface-100'
+                                        }`}
+                                      >
+                                        {language === meta.id && activeVoiceURI === item.voice.voiceURI ? 'Active' : 'Use'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (isPlaying) {
+                                            stopSpeaking();
+                                            setPreviewingVoiceURI(null);
+                                            return;
+                                          }
+                                          setPreviewingVoiceURI(item.voice.voiceURI);
+                                          const started = speakInLanguage(formatVoicePreviewSentence(meta.id), meta.id, {
+                                            voiceURI: item.voice.voiceURI,
+                                            rate: speechSettings.rate,
+                                            pitch: speechSettings.pitch,
+                                            volume: speechSettings.volume,
+                                            onEnd: () => setPreviewingVoiceURI(null),
+                                            onError: () => setPreviewingVoiceURI(null),
+                                          });
+                                          if (!started) setPreviewingVoiceURI(null);
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-surface-300 bg-white text-ink-700 hover:bg-surface-100 cursor-pointer shrink-0"
+                                      >
+                                        {isPlaying ? (
+                                          <><Square size={9} fill="currentColor" aria-hidden="true" />Stop</>
+                                        ) : (
+                                          <><Volume2 size={10} aria-hidden="true" />Preview</>
+                                        )}
+                                      </button>
+                                    </div>
                                   </div>
                                 );
                               })}
@@ -454,7 +475,7 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
               );
             })()}
 
-        {/* Voice Quality Settings (Rate, Pitch, Volume + Reset) */}
+        {/* Voice Quality Settings (Rate, Pitch, Volume + Device Fallback + Reset) */}
         <div className="pt-2.5 border-t border-surface-200 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-500">
@@ -471,6 +492,35 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
               Reset to recommended
             </button>
           </div>
+          {(() => {
+            const deviceVoices = listAllSupportedDeviceVoices();
+            if (deviceVoices.length === 0) return null;
+            return (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <label htmlFor="fallback-voice-select" className="text-[11px] font-medium text-ink-600 shrink-0">
+                  Fallback Voice (if language missing):
+                </label>
+                <select
+                  id="fallback-voice-select"
+                  value={fallbackVoiceURI}
+                  onChange={(e) => {
+                    const uri = e.target.value;
+                    setFallbackVoiceURIState(uri);
+                    setFallbackVoiceURI(uri);
+                  }}
+                  className="flex-1 min-w-0 min-h-[34px] text-[11px] px-2 py-1 rounded-lg border border-surface-300 bg-surface-50 text-ink-900 cursor-pointer"
+                >
+                  <option value="">None — stay silent when language voice is missing</option>
+                  <option value="auto">Auto — use best available supported voice on this device</option>
+                  {deviceVoices.map((item) => (
+                    <option key={item.voice.voiceURI} value={item.voice.voiceURI}>
+                      {item.voice.name} ({item.voice.lang})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })()}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] text-ink-700">
             <label className="space-y-1 block">
               <div className="flex justify-between tabular-nums">
