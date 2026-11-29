@@ -2,20 +2,58 @@
 
 > **"Your Voice Is Your Resume. Your Voice Is Your Job Application."**
 
-VoiceHire is a multilingual, voice-first local employment marketplace connecting skilled tradespeople (electricians, plumbers, painters, carpenters, decorators, and household helpers) with households and local businesses in **Chittoor, Andhra Pradesh, India**.
+**Live Demo:** [https://voicehire-livid.vercel.app/](https://voicehire-livid.vercel.app/)
+
+VoiceHire is a Pan-India, multilingual, voice-first local employment marketplace connecting skilled tradespeople (electricians, plumbers, painters, carpenters, decorators, AC repair technicians, mechanics, welders, masons, cleaners, tailors, gardeners, pest control workers, and household helpers) with households and local businesses across **20 Indian States & Union Territories** and **33+ cities**.
 
 ---
 
-## Features
+## Key Features
 
-- **Persistent, Movable AI Voice Assistant (`src/assistant/`, `FloatingVoiceAssistant.tsx`)**: Draggable VoiceHire floating microphone available on every route (persisted position across navigation and refresh, with keyboard/reset fallback) supporting natural commands across navigation, job search, GPS nearby distance, profile updates, bookings, form editing, website FAQ, and 12-language switching with confirmation before consequential actions.
-- **12 Indian Languages + Voice Language Switching**: Dedicated `/language` screen and global header switcher supporting **Telugu (`తెలుగు`), Hindi (`हिन्दी`), Tamil (`தமிழ்`), Kannada (`ಕನ್ನಡ`), Malayalam (`മലയാളം`), Bengali (`বাংলা`), Marathi (`मराठी`), Gujarati (`ગુજરાતી`), Punjabi (`ਪੰਜਾਬੀ`), Odia (`ଓଡ଼ିଆ`), Assamese (`অসমীয়া`), Urdu (`اردو`, RTL), and English**, switchable by button or spoken command (`"Switch to Telugu"`, `"हिंदी में बोलो"`, `"தமிழில் பேசுங்கள்"`).
-- **Worker Voice Job Discovery (`/find-work`)**: Speak natural requests (`"I am looking for painting jobs in Chittoor"`), review/edit transcripts, confirm cautiously extracted criteria, and view ranked matches via the local matching engine.
-- **Customer Voice Job Creation (`/hire/post-job`)**: Speak job requirements (`"I need a painter to paint two rooms in Chittoor this Saturday. My budget is five thousand rupees."`), review flagged uncertainties, preview the job card, publish, and select matched local workers.
-- **Constrained Generative UI Intent Workspace (`/`)**: Component Registry + Query Registry intent planner (`src/genui/`) converting natural language or speech into editable job/worker drafts, clarification chips, and ranked match results.
-- **Transparent Local Matching Engine (`src/engine/matching.ts`)**: Multi-factor scoring across skill fit (30%), locality distance (25%), availability (20%), wage compatibility (15%), and experience with diminishing returns (10%) so new workers are not excluded.
-- **8-Stage Booking Lifecycle (`src/engine/booking.ts`)**: Enforced transitions from `posted` through `worker_selected`, `worker_accepted`, `scope_confirmed`, `booking_confirmed`, `work_started`, `work_completed`, and `completion_confirmed` with feedback.
-- **Zero-Secret Client-Side Prototype**: Runs completely in the browser with `localStorage` persistence and simulated Chittoor demo data (`isDemo: true`). Optional non-blocking browser Text-to-Speech confirmations where native voices are installed.
+- **40 Pan-India Demo Workers & Portfolios (`src/data/demo.ts`, `src/data/panIndiaDemo.ts`)**:
+  - 40 realistic demo worker profiles distributed across Andhra Pradesh, Telangana, Karnataka, Tamil Nadu, Kerala, Maharashtra, Delhi, Uttar Pradesh, Haryana, Rajasthan, Gujarat, West Bengal, Odisha, Bihar, Madhya Pradesh, Chandigarh, Punjab, Assam, Jharkhand, and Chhattisgarh.
+  - Each worker includes skills, years of experience, INR daily rate, languages spoken, availability, rating, completed job count, synthetic demo phone (`+91 00000 000XX`), and 1–2 portfolio projects.
+  - Marketplace directory (`/hire`) supports filtering by trade, search query, availability, language spoken, minimum rating, minimum experience, and maximum daily rate.
+- **Location-First Onboarding (`/language` → Location Modal / Selection)**:
+  - Step 1: Choose from **13 languages** by tap or voice.
+  - Step 2: Select State/UT and City across India via searchable dropdowns, browser GPS (with graceful permission-denied handling), voice commands (`"I live in Hyderabad"`, `"Find jobs in Chennai"`), or skip.
+- **13-Language Support + Voice Language Switching (`src/i18n/`)**:
+  - Supports **English, Telugu (`తెలుగు`), Hindi (`हिन्दी`), Tamil (`தமிழ்`), Kannada (`ಕನ್ನಡ`), Malayalam (`മലയാളം`), Bengali (`বাংলা`), Marathi (`मराठी`), Gujarati (`ગુજરાતી`), Punjabi (`ਪੰਜਾਬੀ`), Odia (`ଓଡ଼ିଆ`), Assamese (`অসমীয়া`), and Urdu (`اردو`, RTL)**.
+- **Centralized Multilingual VoiceHire Assistant (`src/assistant/`)**:
+  - Persistent, draggable floating voice/text assistant available on every route.
+  - **Centralized Intent Registry (`intentRegistry.ts`)** covering 10 intent groups (`SEARCH`, `PROFILE`, `PORTFOLIO`, `ANALYTICS`, `JOB_MANAGEMENT`, `APPLICATIONS`, `HIRING`, `LOCATION`, `SETTINGS`, `GENERAL`).
+  - Understands natural English, native Indian scripts, and Romanized/code-switched queries (e.g., `"Hyderabad lo electricians chupinchu"`, `"mujhe plumber chahiye Delhi mein"`, `"enakku carpenter venum Chennai la"`, `"nanage painter beku Bengaluru nalli"`).
+  - Grounded strictly in real `Worker`, `Job`, `Booking`, and `Analytics` records (`dataRetriever.ts`, `responseValidator.ts`) — never invents missing ratings, views, or prices.
+  - Supports worker comparison, suitability evaluation, workplace location sharing, map links, and confirmation prompts before consequential actions.
+- **Transparent Local Matching Engine (`src/engine/matching.ts`)**:
+  - Multi-factor scoring across skill fit, locality distance, availability, wage compatibility, and experience with diminishing returns so newer workers remain discoverable.
+- **8-Stage Booking Lifecycle (`src/engine/booking.ts`)**:
+  - Enforced transitions from `posted` → `worker_selected` → `worker_accepted` → `scope_confirmed` → `booking_confirmed` → `work_started` → `work_completed` → `completion_confirmed`.
+- **Zero-Secret Client-Side Architecture**:
+  - Runs completely in the browser with `localStorage` persistence and requires **no paid AI APIs or secret keys**.
+
+---
+
+## Project Structure
+
+```text
+voicehire/
+├── src/
+│   ├── assistant/          # Centralized intentRegistry, intelligence, dataRetriever, qaTemplates, i18nReplies, AssistantContext
+│   ├── components/         # UI primitives, Layout + Footer, FloatingVoiceAssistant, PortfolioManager, LocationPicker
+│   ├── data/               # 40 Pan-India demo workers, demo jobs/bookings, India states & cities
+│   ├── engine/             # Matching engine, booking state machine, analytics, worker evaluation, speech/TTS formatters
+│   ├── genui/              # Constrained Generative UI planner & registries
+│   ├── i18n/               # 13-language translation dictionaries & hooks
+│   ├── pages/              # Home, Language, HireWorkers, PostJob, FindWork, Bookings, Profile
+│   └── store/              # localStorage persistence, idempotent demo seeding, searchWorkers & searchJobs
+├── tests/                  # Node unit test suites (engines, i18n, speech, assistant, intentRegistry)
+├── Dockerfile              # Multi-stage Node 22 + Nginx 1.27 SPA container
+├── docker-compose.yml      # Single-command local container startup on port 3000
+├── .dockerignore           # Excludes node_modules, dist, .git, secrets, and logs
+├── .env.example            # Optional non-secret metadata variables
+└── vercel.json             # Vercel Vite SPA configuration & security headers
+```
 
 ---
 
@@ -23,19 +61,19 @@ VoiceHire is a multilingual, voice-first local employment marketplace connecting
 
 - **Frontend**: React 19, TypeScript, Vite 8, Tailwind CSS v4
 - **Routing & Icons**: React Router v7, Lucide React
-- **Speech & Localization**: Browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`), `window.speechSynthesis`, modular i18n dictionaries (`src/i18n/`)
+- **Speech & Localization**: Browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`), `window.speechSynthesis`, 13-language i18n dictionaries
 - **Persistence**: Browser `localStorage` (`src/store/index.ts`)
-- **Hosting & Containers**: Vercel (`vercel.json` with SPA rewrites & security headers), Docker & Docker Compose (`Dockerfile`, `docker-compose.yml`)
+- **Hosting & Containers**: Vercel (`vercel.json`), Docker & Docker Compose (`Dockerfile`, `docker-compose.yml`)
 
 ---
 
 ## Installation & Local Development
 
-Prerequisites: Node.js 20+ and npm.
+Prerequisites: **Node.js 20+** and **npm**.
 
 ```bash
 # 1. Clone the repository
-git clone <your-github-repo-url>
+git clone https://github.com/kpranav1226-tech/voicehire.git
 cd voicehire
 
 # 2. Install dependencies
@@ -45,47 +83,19 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` in Chrome or Edge to test browser speech recognition locally.
+Open `http://localhost:5173` in Google Chrome or Microsoft Edge.
 
 ### Quality Checks
 
 ```bash
-# Run unit tests (matching, booking, speech parser, 12-language i18n)
+# Run all unit tests (37 tests across 5 suites)
 npm test
+
+# Lint codebase (oxlint)
+npm run lint
 
 # Type-check & build production bundle
 npm run build
-
-# Lint codebase
-npm run lint
-```
-
-No `.env` secrets are required to run or deploy VoiceHire. See `.env.example` for optional metadata variables.
-
----
-
-## Deploying to Vercel (Public Website)
-
-VoiceHire is a static Vite single-page application pre-configured for **Vercel** via `vercel.json` (with SPA rewrites for React Router deep links, `Permissions-Policy: microphone=(self)`, and long-lived asset caching).
-
-### Option A: Connect GitHub Repository to Vercel (Recommended)
-
-1. Push this repository to GitHub.
-2. Sign in to [vercel.com](https://vercel.com) and click **Add New → Project**.
-3. Import your `voicehire` GitHub repository.
-4. Confirm the detected settings (already codified in `vercel.json`):
-   - **Framework Preset**: `Vite`
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-   - **Environment Variables**: None required.
-5. Click **Deploy**. Vercel provides a public **HTTPS** URL (required by mobile Chrome and desktop browsers for microphone permissions).
-6. **Automatic Updates**: Every future commit pushed to `main` automatically triggers a fresh Vercel production build and updates your live URL; pull requests receive isolated preview URLs.
-
-### Option B: Deploy via Vercel CLI
-
-```bash
-npx vercel login
-npx vercel --prod
 ```
 
 ---
@@ -94,7 +104,7 @@ npx vercel --prod
 
 Prerequisites: [Docker](https://docs.docker.com/get-docker/) and Docker Compose v2+.
 
-No `.env` file or secret API keys are required — VoiceHire starts directly with its full Pan-India demo dataset and browser-native voice engine.
+No `.env` file or secret API keys are required — VoiceHire starts directly with its full 40-worker Pan-India demo dataset and browser-native voice engine.
 
 ```bash
 # Build and start VoiceHire on http://localhost:3000
@@ -103,9 +113,38 @@ docker compose up --build
 
 Once running:
 - Open **[http://localhost:3000](http://localhost:3000)** in Google Chrome or Microsoft Edge.
-- All React Router routes (`/language`, `/location`, `/hire`, `/find-work`, `/bookings`, `/profile`) are served with Nginx SPA fallback.
+- All React Router routes (`/language`, `/hire`, `/hire/post-job`, `/find-work`, `/bookings`, `/profile`) are served with Nginx SPA fallback and `Permissions-Policy: microphone=(self)`.
 - To stop and remove the container:
 
 ```bash
 docker compose down
 ```
+
+---
+
+## Environment Variables
+
+VoiceHire requires **zero secret API keys** to run locally, in Docker, or on Vercel. See `.env.example` for optional metadata variables:
+
+```env
+VITE_APP_NAME=VoiceHire
+VITE_APP_VERSION=0.1.0
+```
+
+---
+
+## Deploying to Vercel
+
+VoiceHire is pre-configured for **Vercel** via `vercel.json` (SPA rewrites, asset caching, and `Permissions-Policy: microphone=(self)`).
+
+1. Push this repository to GitHub.
+2. Import the repository in [vercel.com](https://vercel.com) (**Framework Preset**: `Vite`, **Build Command**: `npm run build`, **Output Directory**: `dist`).
+3. Deploy — Vercel provides an **HTTPS** URL required by browsers for live microphone permissions.
+
+---
+
+## Prototype Scope & Known Limitations
+
+- **Browser-Only Persistence**: Workers, jobs, bookings, and portfolios are stored locally in `localStorage`; there is no shared cloud database or payment gateway.
+- **Speech API Browser Support**: Live microphone transcription relies on Chrome/Edge Web Speech API over HTTPS (a text input fallback is always available in the assistant drawer).
+- **Untracked Historical Analytics**: Profile view counts and month-over-month comparisons are not tracked in `localStorage`; the assistant reports this honestly instead of inventing numbers.
