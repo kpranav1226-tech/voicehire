@@ -41,6 +41,7 @@ import {
   type UserLocationState,
 } from '../engine/location.ts';
 import { matchWorkersToJob } from '../engine/matching.ts';
+import { computeWorkerAnalytics } from '../engine/analytics.ts';
 import {
   advanceWorkflow,
   createEmptyCustomerWorkflow,
@@ -258,6 +259,25 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         selectWorkerForBooking(booking.id, workerId);
         acceptBooking(booking.id);
         speakReply(getAssistantPhrase(language, 'applicationConfirmed'));
+        return;
+      }
+
+      if (conf.type === 'hire_worker') {
+        const customerId = currentUser?.role === 'customer' ? currentUser.id : 'c1';
+        const openJobs = getOpenJobs();
+        const matchingJob =
+          openJobs.find((j) => j.category === conf.worker.profession) ?? openJobs[0];
+        if (!matchingJob) {
+          speakReply('Please post a job first before hiring a worker. Opening Post Job.');
+          navigate('/hire/post-job');
+          return;
+        }
+        const booking = createBooking(matchingJob.id, conf.worker.id, customerId);
+        selectWorkerForBooking(booking.id, conf.worker.id);
+        speakReply(
+          `Your hiring request for ${transliterateText(conf.worker.name, language)} has been created! Opening Bookings.`
+        );
+        navigate('/bookings');
         return;
       }
 
@@ -533,19 +553,55 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           }
 
           case 'search_workers': {
+            const savedLoc = getSavedLocation();
+            let targetCity = act.city;
+            let targetState = act.state;
+            let targetScope = act.scope;
+
+            if (act.useSavedCity && !targetCity && !targetState) {
+              if (savedLoc.city || userLocation.city) {
+                targetCity = savedLoc.city ?? userLocation.city;
+                targetState = savedLoc.state ?? userLocation.state;
+                targetScope = 'local';
+              } else if (savedLoc.state || userLocation.state) {
+                targetState = savedLoc.state ?? userLocation.state;
+                targetScope = 'state';
+              } else {
+                const geo = await requestBrowserGeolocation();
+                setUserLocation(geo);
+                if (geo.status === 'granted' && geo.city) {
+                  targetCity = geo.city;
+                  targetState = geo.state;
+                  targetScope = 'local';
+                  saveUserLocation({
+                    city: geo.city,
+                    state: geo.state,
+                    coords: geo.coords,
+                    source: 'gps',
+                    scope: 'local',
+                  });
+                } else {
+                  navigate('/hire');
+                  replyWithVoice(getAssistantPhrase(language, 'askArea'));
+                  break;
+                }
+              }
+            }
+
             let list = searchWorkers('', {
               profession: act.profession || undefined,
-              city: act.city,
-              state: act.state,
-              location: !act.city && !act.state ? act.location : undefined,
-              scope: act.scope,
+              city: targetCity,
+              state: targetState,
+              location: !targetCity && !targetState ? act.location : undefined,
+              scope: targetScope,
               availability: act.availableOnly ? 'available' : undefined,
             });
             let usedNearbyFallback = false;
-            if (list.length === 0 && (act.city || act.location)) {
+            if (list.length === 0 && (targetCity || act.location)) {
               const broader = searchWorkers('', {
                 profession: act.profession || undefined,
-                scope: 'india',
+                state: targetState,
+                scope: targetState ? 'state' : 'india',
               });
               if (broader.length > 0) {
                 list = broader;
@@ -558,9 +614,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             setFocusedWorkerIndex(0);
             const params = new URLSearchParams();
             if (act.profession) params.set('profession', act.profession);
-            if (act.city) params.set('city', act.city);
-            else if (act.state) params.set('state', act.state);
-            if (act.scope === 'india') params.set('scope', 'india');
+            if (targetCity) params.set('city', targetCity);
+            else if (targetState) params.set('state', targetState);
+            if (targetScope === 'india') params.set('scope', 'india');
             navigate(`/hire${params.toString() ? `?${params.toString()}` : ''}`);
 
             if (list.length === 0) {
@@ -865,8 +921,61 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           case 'propose_cancel_booking':
           case 'propose_update_name':
           case 'propose_update_availability':
+          case 'propose_hire_worker':
             speakReply(plan.replyText);
             break;
+
+          case 'read_analytics': {
+            if (!currentUser || currentUser.role !== 'worker') {
+              replyWithVoice(getAssistantPhrase(language, 'workerProfileNeededForAvail'));
+              break;
+            }
+            const w = getWorkerById(currentUser.id);
+            if (!w) break;
+            const report = computeWorkerAnalytics(w, getBookingsForWorker(w.id), getOpenJobs());
+            if (act.focus === 'views') {
+              replyWithVoice(report.untrackedMetricsNote);
+            } else if (act.focus === 'rating') {
+              replyWithVoice(
+                report.averageRating !== null
+                  ? `Your average rating is ${report.averageRating} stars across ${report.reviewCount} reviews, with ${report.completedBookings} completed jobs.`
+                  : 'You do not have any ratings or reviews yet.'
+              );
+            } else if (act.focus === 'improve') {
+              replyWithVoice(
+                report.recommendations.length > 0
+                  ? `Your profile is ${report.completenessPercent}% complete. ${report.recommendations.slice(0, 2).join(' ')}`
+                  : 'Your profile is 100% complete with photo, skills, introduction, and portfolio!'
+              );
+            } else {
+              replyWithVoice(
+                `Profile completeness: ${report.completenessPercent}%. Bookings: ${report.totalBookings} (${report.completedBookings} completed). Matching open jobs: ${report.matchingOpenJobsCount}. ${report.untrackedMetricsNote}`
+              );
+            }
+            break;
+          }
+
+          case 'share_work_location':
+            navigate('/bookings');
+            speakReply(
+              'Opening Bookings so you can enter and share the exact workplace address and map pin with the confirmed worker.'
+            );
+            break;
+
+          case 'read_work_location': {
+            const withLoc = userBookings.find((b) => b.workLocation);
+            if (!withLoc || !withLoc.workLocation) {
+              speakReply('The hirer has not shared the exact workplace address for your booking yet.');
+            } else {
+              const wl = withLoc.workLocation;
+              const area = [wl.address, wl.landmark ? `near ${wl.landmark}` : '', wl.city, wl.state]
+                .filter(Boolean)
+                .join(', ');
+              speakReply(`Your workplace location is ${area}. Opening Bookings to view the map.`);
+              navigate('/bookings');
+            }
+            break;
+          }
 
           case 'show_bookings': {
             navigate('/bookings');
@@ -1022,6 +1131,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       setLanguage,
       speakReply,
       stopSpeakingNow,
+      userLocation.city,
+      userLocation.state,
     ]
   );
 

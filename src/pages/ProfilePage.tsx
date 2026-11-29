@@ -21,8 +21,11 @@ import { extractEntitiesFromText } from '../genui/planner.ts';
 import {
   getCurrentUser, setCurrentUser, saveWorker, getWorkerById,
   generateId, saveCustomer, resetDemoData, getBookingsForWorker, getJobById,
-  getJobs, getBookings
+  getJobs, getBookings, getOpenJobs
 } from '../store/index.ts';
+import { PortfolioManager } from '../components/profile/PortfolioManager';
+import { AnalyticsDashboard } from '../components/profile/AnalyticsDashboard';
+import { readValidatedImageFile } from '../engine/imageUpload.ts';
 import {
   PROFESSION_LABELS, BOOKING_STATUS_LABELS
 } from '../types/index.ts';
@@ -533,9 +536,17 @@ function WorkerProfileCard({ worker }: { worker: Worker }) {
     <Card padding="lg">
       <div className="space-y-5">
         <div className="flex items-start gap-4">
-          <div className="w-14 h-14 rounded-xl bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center shrink-0">
-            <ProfessionIcon profession={worker.profession} size={24} />
-          </div>
+          {worker.profilePhotoUrl ? (
+            <img
+              src={worker.profilePhotoUrl}
+              alt={worker.name}
+              className="w-14 h-14 rounded-xl object-cover border border-surface-300 shrink-0"
+            />
+          ) : (
+            <div className="w-14 h-14 rounded-xl bg-primary-50 border border-primary-100 text-primary-700 flex items-center justify-center shrink-0">
+              <ProfessionIcon profession={worker.profession} size={24} />
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-lg font-bold text-ink-900">{worker.name}</h3>
@@ -721,11 +732,34 @@ function CustomerProfile({ user }: { user: { id: string; role: 'worker' | 'custo
   );
 }
 
-function WorkerProfile({ worker, onEdit }: { worker: Worker; onEdit: () => void }) {
+function WorkerProfile({ worker: initialWorker, onEdit }: { worker: Worker; onEdit: () => void }) {
   const { t, languageMeta, openSwitcher } = useLanguage();
+  const [worker, setWorker] = useState<Worker>(initialWorker);
+  const [photoError, setPhotoError] = useState('');
   const workerBookings = getBookingsForWorker(worker.id);
   const completedBookings = workerBookings.filter((b) => b.status === 'completion_confirmed');
   const activeBookings = workerBookings.filter((b) => b.status !== 'completion_confirmed');
+
+  async function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const res = await readValidatedImageFile(file);
+    if (!res.ok || !res.dataUrl) {
+      setPhotoError(res.error ?? 'Failed to upload image.');
+      return;
+    }
+    setPhotoError('');
+    const updated = { ...worker, profilePhotoUrl: res.dataUrl };
+    saveWorker(updated);
+    setWorker(updated);
+  }
+
+  function handleRemovePhoto() {
+    const updated = { ...worker, profilePhotoUrl: undefined };
+    saveWorker(updated);
+    setWorker(updated);
+    setPhotoError('');
+  }
 
   return (
     <div className="max-w-xl mx-auto space-y-6">
@@ -764,6 +798,47 @@ function WorkerProfile({ worker, onEdit }: { worker: Worker; onEdit: () => void 
       </Card>
 
       <WorkerProfileCard worker={worker} />
+
+      {/* Profile Photo Upload */}
+      <Card padding="md" className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold text-ink-900">Profile Photo</p>
+            <p className="text-xs text-ink-500">JPG, PNG, or WebP up to 500 KB</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center px-3 py-1.5 rounded-lg border border-surface-300 bg-white text-xs font-semibold text-ink-800 hover:border-primary-500 cursor-pointer">
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handlePhotoChange}
+                className="sr-only"
+              />
+              {worker.profilePhotoUrl ? 'Replace Photo' : 'Upload Photo'}
+            </label>
+            {worker.profilePhotoUrl && (
+              <Button type="button" size="sm" variant="ghost" onClick={handleRemovePhoto}>
+                Remove
+              </Button>
+            )}
+          </div>
+        </div>
+        {photoError && <p className="text-xs text-accent-red font-medium">{photoError}</p>}
+      </Card>
+
+      {/* Honest Worker Analytics */}
+      <AnalyticsDashboard worker={worker} bookings={workerBookings} openJobs={getOpenJobs()} />
+
+      {/* Work Portfolio */}
+      <PortfolioManager
+        worker={worker}
+        editable
+        onSavePortfolio={(nextPortfolio) => {
+          const updated = { ...worker, portfolio: nextPortfolio };
+          saveWorker(updated);
+          setWorker(updated);
+        }}
+      />
 
       <Card padding="md">
         <div className="flex items-center justify-between mb-3">

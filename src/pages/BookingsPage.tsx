@@ -14,11 +14,12 @@ import { Input } from '../components/ui/Input';
 import { TextArea } from '../components/ui/TextArea';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { StarRating } from '../components/ui/StarRating';
+import { WorkLocationCard } from '../components/booking/WorkLocationCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { ProfessionIcon } from '../components/ui/ProfessionIcon';
 import {
-  getBookings, getJobById, getWorkerById
+  getBookings, getCurrentUser, getJobById, getWorkerById
 } from '../store/index.ts';
 import {
   BOOKING_STATUS_LABELS, BOOKING_STATUS_ORDER
@@ -309,6 +310,14 @@ function BookingCard({
               )}
             </div>
           )}
+
+          {/* Secure Workplace Location Sharing */}
+          <WorkLocationCard
+            booking={booking}
+            viewerRole={getCurrentUser()?.role ?? 'customer'}
+            viewerId={getCurrentUser()?.id ?? booking.customerId}
+            onUpdated={() => onAction(() => {})}
+          />
 
           {/* State Transition Controls */}
           {booking.status !== 'completion_confirmed' && (

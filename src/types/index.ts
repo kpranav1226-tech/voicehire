@@ -52,6 +52,34 @@ export const LANGUAGE_LABELS: Record<Language, string> = {
 
 export type Availability = 'available' | 'busy' | 'unavailable';
 
+export interface PortfolioItem {
+  id: string;
+  title: string;
+  description: string;
+  category: Profession;
+  photoUrls: string[];
+  completionPeriod?: string;
+  location?: string;
+  skills: string[];
+  projectSize?: string;
+  createdAt: string;
+  isDemo: boolean;
+}
+
+export interface WorkLocation {
+  address: string;
+  city: string;
+  state: string;
+  area?: string;
+  landmark?: string;
+  postalCode?: string;
+  lat?: number;
+  lng?: number;
+  sharedAt: string;
+  updatedAt?: string;
+  sharedByCustomerId: string;
+}
+
 export interface Worker {
   id: string;
   name: string;
@@ -67,6 +95,8 @@ export interface Worker {
   availability: Availability;
   languages: Language[];
   introduction: string;
+  profilePhotoUrl?: string;
+  portfolio?: PortfolioItem[];
   voiceIntroUrl?: string; // base64 or blob url for demo
   rating: number;
   totalJobs: number;
@@ -138,6 +168,7 @@ export interface Booking {
   confirmedDate?: string;
   startedAt?: string;
   completedAt?: string;
+  workLocation?: WorkLocation;
   feedback?: {
     rating: number;
     comment: string;

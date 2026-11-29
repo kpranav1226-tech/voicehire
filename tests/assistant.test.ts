@@ -14,6 +14,8 @@ import { getAssistantPhrase, localizeAssistantReply, formatAssistantTemplate } f
 import { localizeWorker, localizeJob, transliterateText } from '../src/engine/contentLocalizer.ts';
 import { INDIA_STATES_AND_UTS, parseLocationFromSpeech } from '../src/data/indiaLocations.ts';
 import { findNearestIndianCity } from '../src/engine/location.ts';
+import { computeWorkerAnalytics } from '../src/engine/analytics.ts';
+import { compareTwoWorkers, evaluateWorkerProfile } from '../src/engine/workerEvaluation.ts';
 import { normalizeUtterance } from '../src/assistant/textNormalizer.ts';
 import { scoreUserIntent, resolveExtendedProfession } from '../src/assistant/intentEngine.ts';
 import { canTransitionState, transitionConversationState } from '../src/assistant/stateMachine.ts';
@@ -448,4 +450,68 @@ test('Pan-India locations, demo data distribution, and location-aware assistant 
     assert.equal(workersChennai.action.city, 'Chennai');
     assert.equal(workersChennai.action.profession, 'electrician');
   }
+
+  // Local workers discovery
+  const localWorkers = planAssistantResponse('Find local workers', makeContext());
+  assert.equal(localWorkers.action.type, 'search_workers');
+  if (localWorkers.action.type === 'search_workers') {
+    assert.equal(localWorkers.action.useSavedCity, true);
+  }
+
+  const localElec = planAssistantResponse('Find electricians near me', makeContext());
+  assert.equal(localElec.action.type, 'search_workers');
+  if (localElec.action.type === 'search_workers') {
+    assert.equal(localElec.action.profession, 'electrician');
+    assert.equal(localElec.action.useSavedCity, true);
+  }
+
+  assert.ok(DEMO_WORKERS.length >= 40, `Expected >= 40 Pan-India demo workers, got ${DEMO_WORKERS.length}`);
+});
+
+test('worker analytics, hirer evaluation, comparison, hiring, and workplace location voice flows work', () => {
+  // 1. Honest worker analytics
+  const report = computeWorkerAnalytics(DEMO_WORKERS[0], DEMO_BOOKINGS, DEMO_JOBS);
+  assert.ok(report.completenessPercent > 0 && report.completenessPercent <= 100);
+  assert.ok(report.untrackedMetricsNote.includes('not tracked'));
+
+  // 2. Hirer worker evaluation & comparison
+  const evalRes = evaluateWorkerProfile(DEMO_WORKERS[0], 'english');
+  assert.ok(evalRes.missingFields.includes('profile photo'));
+  const cmp = compareTwoWorkers(DEMO_WORKERS[0], DEMO_WORKERS[1], 'english');
+  assert.ok(cmp.includes('Comparison:'));
+
+  // 3. Context follow-up & comparison & hire confirmation
+  const workerCtx = makeContext({ activeWorkers: DEMO_WORKERS, focusedWorkerIndex: 0 });
+  const secondFocus = planAssistantResponse('Tell me about the second one', workerCtx);
+  assert.equal(secondFocus.action.type, 'focus_worker');
+  if (secondFocus.action.type === 'focus_worker') {
+    assert.equal(secondFocus.action.index, 1);
+  }
+
+  const cmpVoice = planAssistantResponse('Compare the first and second workers', workerCtx);
+  assert.ok(cmpVoice.replyText.includes('Comparison:'));
+
+  const hireAmbiguous = planAssistantResponse('Hire him', makeContext({ activeWorkers: [] }));
+  assert.equal(hireAmbiguous.action.type, 'none');
+  assert.ok(hireAmbiguous.replyText.includes('Which worker'));
+
+  const hireConfirm = planAssistantResponse('Hire him', workerCtx);
+  assert.equal(hireConfirm.action.type, 'propose_hire_worker');
+  assert.equal(hireConfirm.nextConfirmation?.type, 'hire_worker');
+
+  // 4. Analytics, photo, portfolio, and workplace location commands
+  const analyticsQ = planAssistantResponse('How many people viewed my profile?', makeContext());
+  assert.equal(analyticsQ.action.type, 'read_analytics');
+
+  const photoQ = planAssistantResponse('Upload my profile picture', makeContext());
+  assert.equal(photoQ.action.type, 'navigate');
+
+  const portfolioQ = planAssistantResponse('Show my portfolio', makeContext());
+  assert.equal(portfolioQ.action.type, 'navigate');
+
+  const shareLocQ = planAssistantResponse('Share the work location', makeContext());
+  assert.equal(shareLocQ.action.type, 'share_work_location');
+
+  const readLocQ = planAssistantResponse('Where is my work?', makeContext());
+  assert.equal(readLocQ.action.type, 'read_work_location');
 });

@@ -457,11 +457,14 @@ class BrowserSpeechEngineImpl implements SpeechEngine {
       }
 
       try {
-        const utterance = new SpeechSynthesisUtterance(chunks[idx]);
+        const chunkText = chunks[idx];
+        const utterance = new SpeechSynthesisUtterance(chunkText);
         utterance.voice = voice;
         utterance.lang = voice.lang;
-        utterance.rate = options.rate ?? settings.rate;
-        utterance.pitch = options.pitch ?? settings.pitch;
+        const baseRate = options.rate ?? settings.rate;
+        utterance.rate = options.lang !== 'english' && baseRate > 0.96 ? 0.94 : baseRate;
+        const basePitch = options.pitch ?? settings.pitch;
+        utterance.pitch = /[?？؟]$/.test(chunkText.trim()) ? Math.min(1.12, basePitch + 0.03) : basePitch;
         utterance.volume = options.volume ?? settings.volume;
 
         utterance.onend = () => {

@@ -25,7 +25,15 @@ export type AssistantActionId =
   | 'show_bookings'
   | 'manage_bookings'
   | 'change_language'
-  | 'read_page_info';
+  | 'read_page_info'
+  | 'manage_photo'
+  | 'manage_portfolio'
+  | 'view_analytics'
+  | 'evaluate_worker'
+  | 'compare_workers'
+  | 'hire_worker'
+  | 'share_work_location'
+  | 'read_work_location';
 
 export interface AssistantActionSpec {
   id: AssistantActionId;
@@ -168,6 +176,62 @@ export const ASSISTANT_ACTION_REGISTRY: Record<AssistantActionId, AssistantActio
     requiredParams: [],
     requiresConfirmation: false,
     allowedRoles: ['worker', 'customer', 'guest'],
+  },
+  manage_photo: {
+    id: 'manage_photo',
+    description: 'Upload, replace, or remove worker profile photo.',
+    requiredParams: [],
+    requiresConfirmation: false,
+    allowedRoles: ['worker'],
+  },
+  manage_portfolio: {
+    id: 'manage_portfolio',
+    description: 'Add, view, edit, or delete worker portfolio projects.',
+    requiredParams: [],
+    requiresConfirmation: true,
+    allowedRoles: ['worker'],
+  },
+  view_analytics: {
+    id: 'view_analytics',
+    description: 'Read worker profile analytics, ratings, and recommendations.',
+    requiredParams: [],
+    requiresConfirmation: false,
+    allowedRoles: ['worker'],
+  },
+  evaluate_worker: {
+    id: 'evaluate_worker',
+    description: 'Evaluate a selected worker based on real profile & portfolio data.',
+    requiredParams: ['workerIndex'],
+    requiresConfirmation: false,
+    allowedRoles: ['customer', 'worker', 'guest'],
+  },
+  compare_workers: {
+    id: 'compare_workers',
+    description: 'Compare two workers objectively using actual profile metrics.',
+    requiredParams: ['indexA', 'indexB'],
+    requiresConfirmation: false,
+    allowedRoles: ['customer', 'worker', 'guest'],
+  },
+  hire_worker: {
+    id: 'hire_worker',
+    description: 'Hire/select a worker for an open job after explicit confirmation.',
+    requiredParams: ['workerId'],
+    requiresConfirmation: true,
+    allowedRoles: ['customer', 'guest'],
+  },
+  share_work_location: {
+    id: 'share_work_location',
+    description: 'Share exact private workplace location with the confirmed worker.',
+    requiredParams: ['bookingId'],
+    requiresConfirmation: true,
+    allowedRoles: ['customer'],
+  },
+  read_work_location: {
+    id: 'read_work_location',
+    description: 'Read shared workplace address or open map for an authorized booking.',
+    requiredParams: ['bookingId'],
+    requiresConfirmation: false,
+    allowedRoles: ['worker', 'customer'],
   },
 };
 

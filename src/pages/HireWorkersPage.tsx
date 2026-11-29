@@ -25,6 +25,7 @@ import { LANGUAGE_REGISTRY } from '../i18n/languages.ts';
 import { useLanguage } from '../i18n/useLanguage.ts';
 import { localizeJob, localizeWorker } from '../engine/contentLocalizer.ts';
 import { LocationIndicator } from '../components/voice/LocationIndicator';
+import { PortfolioManager } from '../components/profile/PortfolioManager';
 import type { Profession, Worker, Job } from '../types/index.ts';
 
 const PROFESSIONS = Object.entries(PROFESSION_LABELS) as [Profession, string][];
@@ -482,6 +483,10 @@ function WorkerDetailModal({ worker: rawWorker, onClose }: { worker: Worker; onC
           <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-500 mb-1.5">Introduction</h4>
           <p className="text-sm text-ink-700 leading-relaxed">{worker.introduction}</p>
         </div>
+
+        {(worker.portfolio?.length ?? 0) > 0 && (
+          <PortfolioManager worker={worker} editable={false} />
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

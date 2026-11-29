@@ -21,12 +21,14 @@ import { analyzeMultilingualQuery } from './multilingualNlu.ts';
 import { formatQaTemplate } from './qaTemplates.ts';
 import { matchWorkersToJob } from '../engine/matching.ts';
 import { parseLocationFromSpeech } from '../data/indiaLocations.ts';
+import { compareTwoWorkers, evaluateWorkerProfile } from '../engine/workerEvaluation.ts';
 
 export type PendingProposal =
   | { type: 'navigate'; path: string; label: string };
 
 export type PendingConfirmation =
   | { type: 'apply_job'; job: Job }
+  | { type: 'hire_worker'; worker: Worker }
   | { type: 'confirm_booking'; booking: Booking }
   | { type: 'cancel_job'; job: Job }
   | { type: 'cancel_booking'; booking: Booking }
@@ -99,11 +101,15 @@ export type AssistantAction =
   | { type: 'start_customer_registration'; utterance: string }
   | { type: 'start_job_posting'; utterance: string }
   | { type: 'advance_workflow'; utterance: string }
-  | { type: 'search_workers'; profession?: Profession | ''; location?: string; city?: string; state?: string; scope?: 'local' | 'state' | 'india'; availableOnly?: boolean; limit?: number }
+  | { type: 'search_workers'; profession?: Profession | ''; location?: string; city?: string; state?: string; scope?: 'local' | 'state' | 'india'; availableOnly?: boolean; limit?: number; useSavedCity?: boolean }
   | { type: 'focus_worker'; index: number }
   | { type: 'read_worker_details'; index: number }
   | { type: 'propose_confirm_booking'; booking: Booking }
   | { type: 'show_completed_jobs' }
+  | { type: 'propose_hire_worker'; worker: Worker }
+  | { type: 'read_analytics'; focus?: 'views' | 'rating' | 'improve' | 'all' }
+  | { type: 'share_work_location' }
+  | { type: 'read_work_location' }
   | { type: 'forward_to_form'; utterance: string };
 
 export interface AssistantPlan {
@@ -115,10 +121,14 @@ export interface AssistantPlan {
 }
 
 function extractOrdinalIndex(lower: string): number | null {
-  if (/\b(first|1st|one)\b/.test(lower)) return 0;
-  if (/\b(second|2nd|two)\b/.test(lower)) return 1;
-  if (/\b(third|3rd|three)\b/.test(lower)) return 2;
-  if (/\b(fourth|4th|four)\b/.test(lower)) return 3;
+  if (/\b(second|2nd)\b/.test(lower)) return 1;
+  if (/\b(third|3rd)\b/.test(lower)) return 2;
+  if (/\b(fourth|4th)\b/.test(lower)) return 3;
+  if (/\b(first|1st)\b/.test(lower)) return 0;
+  if (/\b(two)\b/.test(lower)) return 1;
+  if (/\b(three)\b/.test(lower)) return 2;
+  if (/\b(four)\b/.test(lower)) return 3;
+  if (/\b(one)\b/.test(lower)) return 0;
   return null;
 }
 
@@ -301,9 +311,118 @@ export function planAssistantResponse(
   if (/\b(tell me about (?:this|that) worker|worker details|open worker profile)\b/i.test(lower) && (ctx.activeWorkers?.length ?? 0) > 0) {
     return { replyText: '', action: { type: 'read_worker_details', index: ctx.focusedWorkerIndex ?? 0 } };
   }
+
+  // 5d. Hirer Context Follow-Ups, Evaluation, Comparison & Hiring
   if (
-    /\b(?:find|show|search)\s+(?:(?:\d+|one|two|three|four|five)\s+)?(?:electricians?|plumbers?|painters?|carpenters?|decorators?|helpers?|workers?|masons?|drivers?|cleaners?|mechanics?|cooks?)\b/i.test(
+    /\b(?:tell me about|what about)\s+(?:the\s+)?(?:first|second|third|1st|2nd|3rd|him|her|this one)\b/i.test(lower) &&
+    (ctx.activeWorkers?.length ?? 0) > 0
+  ) {
+    const ord = extractOrdinalIndex(lower) ?? (ctx.focusedWorkerIndex ?? 0);
+    const targetW = ctx.activeWorkers?.[ord];
+    if (targetW) {
+      return { replyText: '', action: { type: 'focus_worker', index: ord } };
+    }
+  }
+
+  if (
+    /\b(compare (?:them|the first and second|these workers)|which (?:one|worker) (?:is better|has more experience|is cheaper))\b/i.test(
       lower
+    )
+  ) {
+    const pool = ctx.activeWorkers ?? [];
+    if (pool.length >= 2) {
+      return {
+        replyText: compareTwoWorkers(pool[0], pool[1], lang),
+        action: { type: 'none' },
+      };
+    }
+    return {
+      replyText: 'Please search for workers first so I have at least two workers to compare.',
+      action: { type: 'none' },
+    };
+  }
+
+  if (
+    /\b(is (?:he|she|this person|this worker) experienced|how much does (?:he|she|this worker) charge|does (?:he|she|this worker) have (?:relevant )?portfolio|what (?:information )?is missing from (?:his|her|this worker'?s?) profile|is (?:he|she|this person) suitable)\b/i.test(
+      lower
+    ) &&
+    (ctx.activeWorkers?.length ?? 0) > 0
+  ) {
+    const targetW = ctx.activeWorkers![ctx.focusedWorkerIndex ?? 0];
+    if (targetW) {
+      const ev = evaluateWorkerProfile(targetW, lang);
+      const replyText = /\bmissing\b/i.test(lower)
+        ? ev.missingFields.length > 0
+          ? `${transliterateText(targetW.name, lang)} is missing: ${ev.missingFields.join(', ')}.`
+          : `${transliterateText(targetW.name, lang)} has a complete profile.`
+        : ev.suitabilityNote;
+      return { replyText, action: { type: 'none' } };
+    }
+  }
+
+  if (/\b(?:hire|book)\s+(?:him|her|this worker|the (?:first|second|third) worker)\b/i.test(lower)) {
+    const pool = ctx.activeWorkers ?? [];
+    const ord = extractOrdinalIndex(lower) ?? ctx.focusedWorkerIndex ?? 0;
+    const targetW = pool[ord];
+    if (!targetW) {
+      return {
+        replyText: 'Which worker would you like to hire? Please search for workers first.',
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+      };
+    }
+    const wName = transliterateText(targetW.name, lang);
+    return {
+      replyText: `Should I send a hiring request to ${wName} (${localizeProfession(targetW.profession, lang)}, ${formatRupeesForLang(targetW.minimumWage, lang)}/day)? Say confirm to proceed.`,
+      action: { type: 'propose_hire_worker', worker: targetW },
+      nextConfirmation: { type: 'hire_worker', worker: targetW },
+    };
+  }
+
+  // 5e. Worker Profile Analytics, Portfolio, Photo & Workplace Location
+  if (
+    /\b(show my analytics|how is my profile performing|profile performance|how many people viewed my profile|am i getting more views|how can i improve|show my rating|what is my average rating|show my reviews)\b/i.test(
+      lower
+    )
+  ) {
+    const focus: 'views' | 'rating' | 'improve' | 'all' = /\bview/i.test(lower)
+      ? 'views'
+      : /\b(rating|review)/i.test(lower)
+        ? 'rating'
+        : /\bimprove/i.test(lower)
+          ? 'improve'
+          : 'all';
+    return { replyText: '', action: { type: 'read_analytics', focus } };
+  }
+
+  if (/\b(upload|change|remove)\s+(?:my\s+)?(?:profile\s+)?(?:photo|picture)\b/i.test(lower)) {
+    return {
+      replyText: 'Opening your Profile so you can upload, replace, or remove your profile photo.',
+      action: { type: 'navigate', path: '/profile' },
+    };
+  }
+
+  if (/\b(show my portfolio|my portfolio|add (?:my )?recent .* work|add .* to my portfolio|delete the last project)\b/i.test(lower)) {
+    return {
+      replyText: 'Opening your Profile Work Portfolio where you can add, edit, or delete completed work projects.',
+      action: { type: 'navigate', path: '/profile' },
+    };
+  }
+
+  if (/\b(share (?:the )?work(?:place)? location|send (?:the )?location to (?:the )?worker|update (?:the )?work(?:place)? location|share (?:the )?exact address)\b/i.test(lower)) {
+    return { replyText: '', action: { type: 'share_work_location' } };
+  }
+
+  if (/\b(where is my work|read (?:the )?work address|show (?:me )?(?:the )?workplace map|open (?:the )?location in maps|show my work location)\b/i.test(lower)) {
+    return { replyText: '', action: { type: 'read_work_location' } };
+  }
+  if (
+    (
+      /\b(?:find|show|search|get)\s+(?:(?:\d+|one|two|three|four|five)\s+)?(?:(?:local|nearby|available|my)\s+)*(?:electricians?|plumbers?|painters?|carpenters?|decorators?|helpers?|workers?|masons?|drivers?|cleaners?|mechanics?|cooks?)\b/i.test(
+        lower
+      ) ||
+      (/\b(?:workers?|electricians?|plumbers?|painters?|carpenters?)\b/i.test(lower) && /\b(?:near me|nearby|local|in my city)\b/i.test(lower)) ||
+      (/(?:పనివారు|పనివారిని|कामगार)/.test(text) && /(?:దగ్గర|స్థానిక|आस-पास|पास|स्थानीय)/.test(text))
     ) &&
     !/\bjobs?\b/i.test(lower)
   ) {
@@ -313,6 +432,11 @@ export function planAssistantResponse(
     const numMatch = lower.match(/\b(\d+|one|two|three|four|five)\b/);
     const wordToNum: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
     const limit = numMatch ? (wordToNum[numMatch[1]] ?? Number(numMatch[1])) : undefined;
+    const wantsLocal =
+      !locParsed.city &&
+      !locParsed.state &&
+      !locParsed.isAllIndia &&
+      (/\b(?:local|near me|nearby|in my city|my area)\b/i.test(lower) || /(?:దగ్గర|స్థానిక|आस-पास|पास|स्थानीय)/.test(text));
     return {
       replyText: '',
       action: {
@@ -324,6 +448,7 @@ export function planAssistantResponse(
         scope: locParsed.isAllIndia ? 'india' : locParsed.city ? 'local' : locParsed.state ? 'state' : undefined,
         availableOnly: /\bavailable|today|tomorrow|now\b/i.test(lower),
         limit,
+        useSavedCity: wantsLocal,
       },
     };
   }
