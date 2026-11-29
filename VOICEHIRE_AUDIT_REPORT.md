@@ -49,8 +49,11 @@
 ---
 
 ## 4. Automated Test & Build Results (Latest Run)
-- `npm.cmd test` (`node --test tests/engines.test.ts tests/i18n.test.ts tests/speech.test.ts tests/assistant.test.ts`): **PASS** (`18/18` passing, `0` failed)
-- `npm.cmd run lint` (`oxlint`): **PASS** (`0` warnings, `0` errors across `65` files)
-- `npm.cmd run build` (`tsc -b && vite build`): **PASS** (`0` TypeScript errors, `dist/` built in `918ms`)
-- Persistent Movable AI Assistant (`FloatingVoiceAssistant.tsx`, `AssistantContext.tsx`, `intelligence.ts`, `capabilities.ts`, `location.ts`): **PASS** — live browser test verified floating mic drag-and-drop `(754, 566) -> (634, 446)`, reload position persistence, `Reset microphone position`, and typed commands (`"What can you do?"`, `"Show me painter jobs"`, `"Change my language to Telugu"`, `"Speak in English"`, `"Open my bookings"`).
-- Full Browser E2E Suite (`http://127.0.0.1:4173`): **PASS** — verified language-first onboarding, `/language` search filter, `/find-work` Tap-to-Talk & duplicate-apply prevention, `/hire/post-job` multi-field extraction & publish confirmation, `/hire` job cancellation & worker filters, `/bookings` lifecycle progress, `/profile` reset & 10-digit phone validation, and desktop/tablet/mobile (`1280x800`, `820x700`, `390x844`) layouts with `0` horizontal overflow, `0` console errors, and `0` failed requests. Live physical microphone audio capture and OS regional TTS playback remain **BLOCKED** in headless Chromium.
+- **Unit Tests (`npm.cmd test`)**: **PASS** (`20/20` passing, `0` failed across `engines.test.ts`, `i18n.test.ts`, `speech.test.ts`, `assistant.test.ts`)
+- **Lint (`npm.cmd run lint`)**: **PASS** (`0` warnings, `0` errors across `66` files)
+- **Build (`npm.cmd run build`)**: **PASS** (`0` TypeScript errors, `dist/` built in `5.04s`)
+- **Live Production E2E Verification (`https://voicehire-livid.vercel.app/`, commit `71d4412`)**: **PASS** — `0` console errors, `0` failed HTTP requests (`46/46` requests HTTP 200):
+  - Floating AI Assistant (`[data-testid="floating-voice-mic"]` & `[data-testid="floating-assistant-panel"]`): Verified `"Hello"`, `"How much do painters earn?"` (real wage reasoning), and `"Show me painter jobs"` (navigation to `/find-work`).
+  - Voice Quality Settings & Mic UI (`/language`): Verified `★ Microsoft Zira - English (United States) (en-US)` ranked #1 above `Microsoft David` and `Microsoft Mark`, `Speed` slider `0.98× → 1.23× → 0.98×` via `Reset to recommended`, `Pitch` / `Volume` sliders, and `Test Microphone` button.
+  - Core Routes & Mobile (`390×844`): Verified `/hire`, `/hire/post-job`, `/bookings`, `/profile`, and `/` mobile layout with `0` horizontal overflow.
+- **Remaining Hardware/OS Limitations**: Live physical microphone audio capture and OS Indian-language TTS voice packs remain **BLOCKED** in automated headless Chromium (requires desktop/Android Google Chrome with physical microphone and OS speech packs installed).
