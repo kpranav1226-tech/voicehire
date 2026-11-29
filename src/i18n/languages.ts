@@ -136,6 +136,43 @@ export const INDIAN_LANGUAGES: LanguageMetadata[] = SUPPORTED_LANGUAGES.filter(
   (l) => l.id !== 'english'
 );
 
+export const SUPPORTED_LANGUAGE_LOCALES: Record<Language, readonly string[]> = {
+  english: ['en-in', 'en-us', 'en-gb', 'en-au', 'en-ca', 'en-ie', 'en-nz', 'en-za', 'en'],
+  telugu: ['te-in', 'te'],
+  hindi: ['hi-in', 'hi'],
+  tamil: ['ta-in', 'ta-sg', 'ta-lk', 'ta-my', 'ta'],
+  kannada: ['kn-in', 'kn'],
+  malayalam: ['ml-in', 'ml'],
+  bengali: ['bn-in', 'bn-bd', 'bn'],
+  marathi: ['mr-in', 'mr'],
+  gujarati: ['gu-in', 'gu'],
+  punjabi: ['pa-in', 'pa-guru-in', 'pa-pk', 'pa'],
+  odia: ['or-in', 'or', 'od-in', 'od'],
+  assamese: ['as-in', 'as'],
+  urdu: ['ur-in', 'ur-pk', 'ur'],
+};
+
+/**
+ * Checks whether a browser SpeechSynthesisVoice is compatible with one of
+ * VOICEHIRE's 13 supported languages, accounting for locale variants
+ * (e.g. en-IN, en-US, en-GB, or-IN/od-IN, ur-IN/ur-PK).
+ */
+export function isVoiceCompatibleWithLanguage(
+  voice: { lang?: string; name?: string },
+  lang: Language
+): boolean {
+  const rawLang = (voice.lang || '').trim().toLowerCase().replace(/_/g, '-');
+  if (!rawLang) return false;
+  const prefixes = SUPPORTED_LANGUAGE_LOCALES[lang];
+  if (!prefixes) return false;
+
+  return prefixes.some((code) => {
+    if (rawLang === code) return true;
+    const base = code.split('-')[0];
+    return rawLang === base || rawLang.startsWith(`${base}-`);
+  });
+}
+
 export function getSpeechLocaleForLanguage(lang: Language): string {
   return LANGUAGE_REGISTRY[lang]?.speechLocale ?? 'en-IN';
 }

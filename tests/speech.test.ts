@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 
 import { DEMO_JOBS } from '../src/data/demo.ts';
 import {
+  SUPPORTED_LANGUAGES,
+  isVoiceCompatibleWithLanguage,
+} from '../src/i18n/languages.ts';
+import {
   scoreVoiceNaturalness,
   splitIntoSpeechChunks,
   DEFAULT_SPEECH_SETTINGS,
@@ -87,29 +91,38 @@ test('voice naturalness ranking prefers Indian English natural feminine voices o
   assert.equal(s1.tier, 1);
   assert.equal(s1.matchType, 'exact');
   assert.equal(s2.matchType, 'language');
-  assert.equal(s3.matchType, 'fallback');
+  assert.equal(s3.matchType, 'none');
   assert.ok(s3.score < 0);
   assert.ok(DEFAULT_SPEECH_SETTINGS.rate >= 0.9 && DEFAULT_SPEECH_SETTINGS.rate <= 1.05);
   assert.equal(DEFAULT_SPEECH_SETTINGS.pitch, 1.0);
   assert.equal(DEFAULT_SPEECH_SETTINGS.volume, 1.0);
 
-  // English fallback hierarchy: en-IN > other en > en-US > en-GB > non-English fallback
+  // English fallback hierarchy: en-IN > other en > en-US > en-GB > incompatible
   const enIn = scoreVoiceNaturalness({ name: 'Voice A', lang: 'en-IN', localService: true }, 'en-IN');
   const enAu = scoreVoiceNaturalness({ name: 'Voice B', lang: 'en-AU', localService: true }, 'en-IN');
   const enUs = scoreVoiceNaturalness({ name: 'Voice C', lang: 'en-US', localService: true }, 'en-IN');
   const enGb = scoreVoiceNaturalness({ name: 'Voice D', lang: 'en-GB', localService: true }, 'en-IN');
   const teIn = scoreVoiceNaturalness({ name: 'Voice E', lang: 'te-IN', localService: true }, 'en-IN');
-  const zhCn = scoreVoiceNaturalness({ name: 'Chinese Voice', lang: 'zh-CN', localService: true }, 'te-IN');
-  const bgBg = scoreVoiceNaturalness({ name: 'Bulgarian Voice', lang: 'bg-BG', localService: true }, 'te-IN');
-  const hiInForTelugu = scoreVoiceNaturalness({ name: 'Hindi Voice', lang: 'hi-IN', localService: true }, 'te-IN');
   assert.ok(enIn.score > enAu.score);
   assert.ok(enAu.score > enUs.score);
   assert.ok(enUs.score > enGb.score);
   assert.ok(enGb.score > teIn.score);
-  assert.ok(hiInForTelugu.score > zhCn.score);
-  assert.ok(hiInForTelugu.score > bgBg.score);
-  assert.ok(zhCn.score < -50);
-  assert.ok(bgBg.score < -50);
+
+  // Centralized 13-language filter excludes unrelated languages
+  assert.equal(SUPPORTED_LANGUAGES.length, 13);
+  const unrelated = ['bg-BG', 'de-DE', 'fr-FR', 'ja-JP', 'ko-KR', 'es-ES', 'ru-RU', 'zh-CN'];
+  for (const langMeta of SUPPORTED_LANGUAGES) {
+    assert.equal(isVoiceCompatibleWithLanguage({ lang: langMeta.speechLocale }, langMeta.id), true);
+    for (const badLocale of unrelated) {
+      assert.equal(isVoiceCompatibleWithLanguage({ lang: badLocale }, langMeta.id), false);
+    }
+  }
+  assert.equal(isVoiceCompatibleWithLanguage({ lang: 'en-US' }, 'english'), true);
+  assert.equal(isVoiceCompatibleWithLanguage({ lang: 'en-GB' }, 'english'), true);
+  assert.equal(isVoiceCompatibleWithLanguage({ lang: 'en-AU' }, 'english'), true);
+  assert.equal(isVoiceCompatibleWithLanguage({ lang: 'ur-PK' }, 'urdu'), true);
+  assert.equal(isVoiceCompatibleWithLanguage({ lang: 'od-IN' }, 'odia'), true);
+  assert.equal(isVoiceCompatibleWithLanguage({ lang: 'en-US' }, 'telugu'), false);
 });
 
 test('SpeechFormatter converts UI currency, units, markdown, and symbols into natural speech', () => {

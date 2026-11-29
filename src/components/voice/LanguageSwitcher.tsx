@@ -67,7 +67,6 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
     t,
     ttsEnabled,
     setTtsEnabled,
-    ttsStatus,
   } = useLanguage();
 
   const {
@@ -85,6 +84,7 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
   const [languageSearch, setLanguageSearch] = useState('');
   const [selectedVoicesByLang, setSelectedVoicesByLang] = useState<Partial<Record<Language, string>>>({});
   const [previewingVoiceURI, setPreviewingVoiceURI] = useState<string | null>(null);
+  const [showAllSupportedVoices, setShowAllSupportedVoices] = useState(false);
   const [speechSettings, setSpeechSettings] = useState<SpeechSettings>(getSpeechSettings);
   const [micTestState, setMicTestState] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
   const [micLevel, setMicLevel] = useState(0);
@@ -270,12 +270,8 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
                   <Volume2 size={14} className="shrink-0 text-primary-700" aria-hidden="true" />
                   <span>
                     {activeVoiceItem
-                      ? activeVoiceItem.matchType === 'fallback'
-                        ? `Using fallback voice: ${activeVoiceItem.voice.name} (${activeVoiceItem.voice.lang}) — no ${languageMeta.englishName} OS voice installed`
-                        : `Voice active: ${activeVoiceItem.voice.name} (${activeVoiceItem.voice.lang})`
-                      : ttsStatus.supported
-                        ? 'No speech synthesis voices found in this browser (speechSynthesis.getVoices() returned 0 voices). Text display remains active.'
-                        : t('lang.ttsUnavailable')}
+                      ? `Voice active: ${activeVoiceItem.voice.name} (${activeVoiceItem.voice.lang})`
+                      : 'No compatible speech voice is available on this device for this language. Text and voice input may still work. Install a compatible voice if supported by your operating system.'}
                   </span>
                 </p>
               </div>
@@ -366,10 +362,97 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
               </div>
             ) : (
               <p className="text-[11px] text-amber-900 bg-accent-amber-light border border-amber-200 rounded-lg px-2.5 py-2">
-                To hear native {languageMeta.englishName} speech on Windows, install the {languageMeta.englishName} speech pack in{' '}
-                <strong>Settings → Time &amp; language → Speech → Add voices</strong>, or open VoiceHire in Google Chrome / Android Chrome.
+                No compatible speech voice is available on this device for {languageMeta.englishName}. Text and voice input may still work. Install a compatible voice if supported by your operating system (for example, Windows Settings → Time &amp; language → Speech → Add voices, or Android Chrome).
               </p>
             )}
+
+            {/* Grouped Voice Directory across the 13 Supported Languages Only */}
+            {(() => {
+              const grouped = SUPPORTED_LANGUAGES.map((meta) => ({
+                meta,
+                voices: listVoicesForLanguage(meta.id),
+              }));
+              const availableLangCount = grouped.filter((g) => g.voices.length > 0).length;
+              return (
+                <div className="pt-2 border-t border-surface-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-ink-600">
+                      <strong>{availableLangCount}</strong> of <strong>13</strong> supported languages have compatible voices on this device
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllSupportedVoices((v) => !v)}
+                      className="text-[11px] font-semibold text-primary-700 hover:underline cursor-pointer shrink-0"
+                    >
+                      {showAllSupportedVoices ? 'Hide all 13 languages' : 'View all 13 languages'}
+                    </button>
+                  </div>
+
+                  {showAllSupportedVoices && (
+                    <div className="max-h-56 overflow-y-auto rounded-lg border border-surface-200 divide-y divide-surface-200 bg-surface-50">
+                      {grouped.map(({ meta, voices }) => (
+                        <div key={meta.id} className="p-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-ink-900">
+                              {meta.englishName}{' '}
+                              <span className="font-normal text-ink-500">({meta.nativeName} · {meta.speechLocale})</span>
+                            </span>
+                            <span className={`text-[11px] font-medium ${voices.length > 0 ? 'text-primary-700' : 'text-ink-400'}`}>
+                              {voices.length > 0 ? `${voices.length} compatible` : 'No voice'}
+                            </span>
+                          </div>
+                          {voices.length > 0 ? (
+                            <div className="space-y-1 pl-2 border-l-2 border-primary-200">
+                              {voices.map((item, idx) => {
+                                const isPlaying = previewingVoiceURI === item.voice.voiceURI;
+                                return (
+                                  <div key={item.voice.voiceURI} className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="text-ink-700 truncate">
+                                      {idx === 0 ? '★ ' : ''}{item.voice.name} ({item.voice.lang})
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (isPlaying) {
+                                          stopSpeaking();
+                                          setPreviewingVoiceURI(null);
+                                          return;
+                                        }
+                                        setPreviewingVoiceURI(item.voice.voiceURI);
+                                        const started = speakInLanguage(formatVoicePreviewSentence(meta.id), meta.id, {
+                                          voiceURI: item.voice.voiceURI,
+                                          rate: speechSettings.rate,
+                                          pitch: speechSettings.pitch,
+                                          volume: speechSettings.volume,
+                                          onEnd: () => setPreviewingVoiceURI(null),
+                                          onError: () => setPreviewingVoiceURI(null),
+                                        });
+                                        if (!started) setPreviewingVoiceURI(null);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-surface-300 bg-white text-ink-700 hover:bg-surface-100 cursor-pointer shrink-0"
+                                    >
+                                      {isPlaying ? (
+                                        <><Square size={9} fill="currentColor" aria-hidden="true" />Stop</>
+                                      ) : (
+                                        <><Volume2 size={10} aria-hidden="true" />Preview</>
+                                      )}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-ink-500 pl-2">
+                              No compatible speech voice available on this device.
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
         {/* Voice Quality Settings (Rate, Pitch, Volume + Reset) */}
         <div className="pt-2.5 border-t border-surface-200 space-y-2.5">
