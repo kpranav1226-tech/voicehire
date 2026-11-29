@@ -65,6 +65,7 @@ import {
   type AssistantUIState,
   type FormBridgeHandler,
 } from './useAssistant.ts';
+import { getAssistantPhrase, localizeAssistantReply } from './i18nReplies.ts';
 import { BOOKING_STATUS_LABELS, PROFESSION_LABELS, type Job, type Profession, type Worker } from '../types/index.ts';
 
 export function AssistantProvider({ children }: { children: ReactNode }) {
@@ -77,11 +78,11 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const [isPaused, setIsPaused] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [autoListen, setAutoListen] = useState(true);
-  const [messages, setMessages] = useState<AssistantMessage[]>([
+  const [messages, setMessages] = useState<AssistantMessage[]>(() => [
     {
       id: 'welcome',
       sender: 'assistant',
-      text: 'Hi! I am your VoiceHire assistant. Ask me anything, search jobs, update your profile, or navigate anywhere.',
+      text: getAssistantPhrase(language, 'welcome'),
     },
   ]);
 
@@ -137,8 +138,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const speakReply = useCallback(
     (text: string, targetLang = language, followUpListen = false) => {
       if (!text.trim()) return;
-      lastSpokenRef.current = text;
-      appendMessage('assistant', text);
+      const localized = localizeAssistantReply(text, targetLang);
+      lastSpokenRef.current = localized;
+      appendMessage('assistant', localized);
       if (!ttsEnabled) return;
 
       if (autoListenTimerRef.current) {
@@ -147,7 +149,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       }
 
       setIsSpeaking(true);
-      const started = speakInLanguage(text, targetLang, {
+      const started = speakInLanguage(localized, targetLang, {
         onEnd: () => {
           setIsSpeaking(false);
           if (

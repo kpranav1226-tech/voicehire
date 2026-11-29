@@ -10,6 +10,8 @@ import {
   createEmptyWorkerWorkflow,
 } from '../src/assistant/workflows.ts';
 import { canRoleExecuteAction } from '../src/assistant/actions.ts';
+import { getAssistantPhrase, localizeAssistantReply } from '../src/assistant/i18nReplies.ts';
+import { SUPPORTED_LANGUAGES } from '../src/i18n/languages.ts';
 import { computeJobDistanceKm, haversineKm, LOCALITY_COORDS } from '../src/engine/location.ts';
 
 function makeContext(overrides: Partial<AssistantDecisionContext> = {}): AssistantDecisionContext {
@@ -267,4 +269,15 @@ test('assistant handles worker discovery and role-based action safeguards', () =
     canRoleExecuteAction('edit_customer_profile', { id: 'w1', role: 'worker', name: 'Ramesh' }).allowed,
     false
   );
+});
+
+test('assistant speaks and localizes replies across all 13 supported languages', () => {
+  for (const langMeta of SUPPORTED_LANGUAGES) {
+    const welcome = getAssistantPhrase(langMeta.id, 'welcome');
+    assert.ok(welcome.length > 10);
+    const askName = localizeAssistantReply('What is your full name?', langMeta.id);
+    assert.ok(askName.length > 4);
+  }
+  assert.ok(localizeAssistantReply('Got it. What is your full name?', 'hindi').includes('ठीक है'));
+  assert.ok(localizeAssistantReply('What is your 10-digit mobile number?', 'telugu').includes('మొబైల్'));
 });
