@@ -2,7 +2,7 @@
 // VoiceHire — Global Language Selection & Voice Switcher
 // ============================================================
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   Globe,
   Mic,
@@ -81,6 +81,67 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
   const [languageSearch, setLanguageSearch] = useState('');
   const [selectedVoiceURI, setSelectedVoiceURI] = useState<string>(() => getPreferredVoiceURI(language) ?? '');
   const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
+  const [micTestState, setMicTestState] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
+  const [micLevel, setMicLevel] = useState(0);
+  const [micTestMessage, setMicTestMessage] = useState<string | null>(null);
+  const micCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      micCleanupRef.current?.();
+    };
+  }, []);
+
+  async function handleToggleMicHardwareTest() {
+    if (micTestState === 'testing') {
+      micCleanupRef.current?.();
+      micCleanupRef.current = null;
+      setMicTestState('ok');
+      setMicTestMessage('Microphone hardware test stopped.');
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMicTestState('error');
+      setMicTestMessage('Microphone API (navigator.mediaDevices) is unavailable in this browser.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      let rafId = 0;
+
+      const tick = () => {
+        analyser.getByteFrequencyData(data);
+        const avg = data.reduce((sum, v) => sum + v, 0) / data.length;
+        setMicLevel(Math.min(100, Math.round((avg / 128) * 100)));
+        rafId = requestAnimationFrame(tick);
+      };
+      tick();
+
+      micCleanupRef.current = () => {
+        cancelAnimationFrame(rafId);
+        stream.getTracks().forEach((tr) => tr.stop());
+        void ctx.close();
+        setMicLevel(0);
+      };
+
+      setMicTestState('testing');
+      setMicTestMessage('Microphone permission granted. Speak to verify input level.');
+    } catch (err) {
+      setMicTestState('error');
+      const msg = err instanceof Error ? err.message : 'Permission denied or no microphone detected.';
+      setMicTestMessage(`Microphone check failed: ${msg}`);
+    }
+  }
   const [commandFeedback, setCommandFeedback] = useState<{
     type: 'success' | 'ambiguous' | 'error';
     message: string;
@@ -210,7 +271,7 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
           )}
         </div>
 
-        {availableVoices.length > 0 && (
+        {availableVoices.length > 0 ? (
           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
             <label htmlFor="voice-select" className="text-xs font-medium text-ink-500 shrink-0">
               Assistant Voice:
@@ -233,7 +294,42 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
               ))}
             </select>
           </div>
+        ) : (
+          <p className="text-[11px] text-amber-900 bg-accent-amber-light border border-amber-200 rounded-lg px-2.5 py-2">
+            To hear native {languageMeta.englishName} speech on Windows, install the {languageMeta.englishName} speech pack in{' '}
+            <strong>Settings → Time &amp; language → Speech → Add voices</strong>, or open VoiceHire in Android Chrome.
+          </p>
         )}
+
+        {/* Physical Microphone Hardware Check */}
+        <div className="pt-2 border-t border-surface-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[11px] text-ink-500 min-w-0 flex-1">
+            {micTestMessage ? (
+              <span className={micTestState === 'error' ? 'text-accent-red font-medium' : 'text-ink-700'}>
+                {micTestMessage}
+              </span>
+            ) : (
+              <span>Verify physical microphone access &amp; audio input level on this device.</span>
+            )}
+            {micTestState === 'testing' && (
+              <div className="mt-1.5 w-full max-w-xs h-1.5 bg-surface-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-primary-600 transition-all duration-75"
+                  style={{ width: `${micLevel}%` }}
+                />
+              </div>
+            )}
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={micTestState === 'testing' ? 'danger' : 'outline'}
+            onClick={handleToggleMicHardwareTest}
+          >
+            <Mic size={13} className="mr-1.5" aria-hidden="true" />
+            {micTestState === 'testing' ? 'Stop Mic Test' : 'Test Microphone'}
+          </Button>
+        </div>
       </div>
 
       {/* Voice Language Switch Box */}
