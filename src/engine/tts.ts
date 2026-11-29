@@ -1,16 +1,29 @@
 // ============================================================
-// VoiceHire — Browser Text-to-Speech (TTS) Facade
-// Delegates cleanly to browserSpeechEngine with natural feminine
-// voice ranking and sentence-chunked conversational rhythm.
+// VoiceHire — Browser Text-to-Speech (TTS) Controller Facade
+// Delegates cleanly to browserSpeechEngine with cached voice
+// selection, SpeechFormatter, pause/resume/stop, and settings.
 // ============================================================
 
 import type { Language } from '../types/index.ts';
 import { getSpeechLocaleForLanguage } from '../i18n/languages.ts';
 import {
   browserSpeechEngine,
+  DEFAULT_SPEECH_SETTINGS,
+  getSpeechSettings,
+  saveSpeechSettings,
+  resetSpeechSettings,
   type RankedVoice,
   type SpeechOptions,
+  type SpeechSettings,
 } from './speechEngine.ts';
+
+export {
+  DEFAULT_SPEECH_SETTINGS,
+  getSpeechSettings,
+  saveSpeechSettings,
+  resetSpeechSettings,
+  type SpeechSettings,
+};
 
 export interface TtsAvailability {
   supported: boolean;
@@ -49,8 +62,20 @@ export function stopSpeaking(): void {
   browserSpeechEngine.stop();
 }
 
+export function pauseSpeaking(): void {
+  browserSpeechEngine.pause();
+}
+
+export function resumeSpeaking(): void {
+  browserSpeechEngine.resume();
+}
+
 export function isAssistantSpeaking(): boolean {
   return browserSpeechEngine.isSpeaking();
+}
+
+export function isAssistantPaused(): boolean {
+  return browserSpeechEngine.isPaused();
 }
 
 /**

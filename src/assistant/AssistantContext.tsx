@@ -8,7 +8,7 @@ import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useVoice } from '../hooks/useVoice';
 import { useLanguage } from '../i18n/useLanguage.ts';
-import { speakInLanguage, stopSpeaking } from '../engine/tts.ts';
+import { speakInLanguage, stopSpeaking, pauseSpeaking, resumeSpeaking } from '../engine/tts.ts';
 import {
   getOpenJobs,
   getJobs,
@@ -64,6 +64,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
   const [isOpen, setIsOpen] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [autoListen, setAutoListen] = useState(true);
   const [messages, setMessages] = useState<AssistantMessage[]>([
@@ -177,6 +178,17 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     }
     stopSpeaking();
     setIsSpeaking(false);
+    setIsPaused(false);
+  }, []);
+
+  const pauseSpeakingNow = useCallback(() => {
+    pauseSpeaking();
+    setIsPaused(true);
+  }, []);
+
+  const resumeSpeakingNow = useCallback(() => {
+    resumeSpeaking();
+    setIsPaused(false);
   }, []);
 
   const repeatLast = useCallback(() => {
@@ -646,6 +658,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         startMic,
         stopMic,
         submitUtterance,
+        isPaused,
+        pauseSpeakingNow,
+        resumeSpeakingNow,
         stopSpeakingNow,
         repeatLast,
         cancelPending,

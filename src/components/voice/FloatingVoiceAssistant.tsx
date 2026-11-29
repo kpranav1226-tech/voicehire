@@ -85,6 +85,9 @@ export function FloatingVoiceAssistant() {
     startMic,
     stopMic,
     submitUtterance,
+    isPaused,
+    pauseSpeakingNow,
+    resumeSpeakingNow,
     stopSpeakingNow,
     repeatLast,
     cancelPending,
@@ -408,10 +411,21 @@ export function FloatingVoiceAssistant() {
                   </button>
                 )}
                 {isSpeaking && (
-                  <Button type="button" size="sm" variant="danger" onClick={stopSpeakingNow} aria-label="Stop speaking">
-                    <Square size={11} fill="currentColor" className="mr-1" aria-hidden="true" />
-                    Stop
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={isPaused ? resumeSpeakingNow : pauseSpeakingNow}
+                      aria-label={isPaused ? 'Resume speaking' : 'Pause speaking'}
+                    >
+                      {isPaused ? 'Resume' : 'Pause'}
+                    </Button>
+                    <Button type="button" size="sm" variant="danger" onClick={stopSpeakingNow} aria-label="Stop speaking">
+                      <Square size={11} fill="currentColor" className="mr-1" aria-hidden="true" />
+                      Stop
+                    </Button>
+                  </>
                 )}
                 <Button type="button" size="sm" variant="ghost" onClick={repeatLast} aria-label="Repeat response" title="Repeat">
                   <RotateCcw size={13} aria-hidden="true" />

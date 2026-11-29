@@ -25,6 +25,10 @@ import {
   listVoicesForLanguage,
   speakInLanguage,
   stopSpeaking,
+  getSpeechSettings,
+  saveSpeechSettings,
+  resetSpeechSettings,
+  type SpeechSettings,
 } from '../../engine/tts.ts';
 import {
   getPreferredVoiceURI,
@@ -81,6 +85,7 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
   const [languageSearch, setLanguageSearch] = useState('');
   const [selectedVoiceURI, setSelectedVoiceURI] = useState<string>(() => getPreferredVoiceURI(language) ?? '');
   const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
+  const [speechSettings, setSpeechSettings] = useState<SpeechSettings>(getSpeechSettings);
   const [micTestState, setMicTestState] = useState<'idle' | 'testing' | 'ok' | 'error'>('idle');
   const [micLevel, setMicLevel] = useState(0);
   const [micTestMessage, setMicTestMessage] = useState<string | null>(null);
@@ -255,6 +260,9 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
                     language,
                     {
                       voiceURI: selectedVoiceURI || undefined,
+                      rate: speechSettings.rate,
+                      pitch: speechSettings.pitch,
+                      volume: speechSettings.volume,
                       onEnd: () => setIsPreviewingVoice(false),
                     }
                   );
@@ -300,6 +308,84 @@ export function LanguageSelectorPanel({ onSelected }: LanguageSelectorPanelProps
             <strong>Settings → Time &amp; language → Speech → Add voices</strong>, or open VoiceHire in Android Chrome.
           </p>
         )}
+
+        {/* Voice Quality Settings (Rate, Pitch, Volume + Reset) */}
+        <div className="pt-2.5 border-t border-surface-200 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+              Voice Quality Settings
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const defaults = resetSpeechSettings();
+                setSpeechSettings(defaults);
+              }}
+              className="text-[11px] font-semibold text-primary-700 hover:underline cursor-pointer"
+            >
+              Reset to recommended
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] text-ink-700">
+            <label className="space-y-1 block">
+              <div className="flex justify-between tabular-nums">
+                <span>Speed</span>
+                <span>{speechSettings.rate.toFixed(2)}×</span>
+              </div>
+              <input
+                type="range"
+                min="0.75"
+                max="1.3"
+                step="0.02"
+                value={speechSettings.rate}
+                onChange={(e) => {
+                  const next = { ...speechSettings, rate: Number(e.target.value) };
+                  setSpeechSettings(next);
+                  saveSpeechSettings(next);
+                }}
+                className="w-full accent-primary-700 cursor-pointer"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <div className="flex justify-between tabular-nums">
+                <span>Pitch</span>
+                <span>{speechSettings.pitch.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min="0.85"
+                max="1.2"
+                step="0.02"
+                value={speechSettings.pitch}
+                onChange={(e) => {
+                  const next = { ...speechSettings, pitch: Number(e.target.value) };
+                  setSpeechSettings(next);
+                  saveSpeechSettings(next);
+                }}
+                className="w-full accent-primary-700 cursor-pointer"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <div className="flex justify-between tabular-nums">
+                <span>Volume</span>
+                <span>{Math.round(speechSettings.volume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0.2"
+                max="1"
+                step="0.05"
+                value={speechSettings.volume}
+                onChange={(e) => {
+                  const next = { ...speechSettings, volume: Number(e.target.value) };
+                  setSpeechSettings(next);
+                  saveSpeechSettings(next);
+                }}
+                className="w-full accent-primary-700 cursor-pointer"
+              />
+            </label>
+          </div>
+        </div>
 
         {/* Physical Microphone Hardware Check */}
         <div className="pt-2 border-t border-surface-200 flex flex-wrap items-center justify-between gap-2">

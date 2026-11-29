@@ -5,8 +5,9 @@ import { DEMO_JOBS } from '../src/data/demo.ts';
 import {
   scoreVoiceNaturalness,
   splitIntoSpeechChunks,
-  CONVERSATIONAL_SPEECH_PARAMS,
+  DEFAULT_SPEECH_SETTINGS,
 } from '../src/engine/speechEngine.ts';
+import { formatTextForSpeech } from '../src/engine/speechFormatter.ts';
 import {
   formatRupeesSpoken,
   formatDistanceSpoken,
@@ -83,9 +84,23 @@ test('voice naturalness ranking prefers Indian English natural feminine voices o
   const s3 = scoreVoiceNaturalness(wrongLang, 'en-IN');
 
   assert.ok(s1.score > s2.score);
+  assert.equal(s1.tier, 1);
   assert.ok(s3.score < 0);
-  assert.ok(CONVERSATIONAL_SPEECH_PARAMS.rate >= 0.9 && CONVERSATIONAL_SPEECH_PARAMS.rate <= 1.05);
-  assert.ok(CONVERSATIONAL_SPEECH_PARAMS.pitch >= 1.0 && CONVERSATIONAL_SPEECH_PARAMS.pitch <= 1.08);
+  assert.ok(DEFAULT_SPEECH_SETTINGS.rate >= 0.9 && DEFAULT_SPEECH_SETTINGS.rate <= 1.05);
+  assert.equal(DEFAULT_SPEECH_SETTINGS.pitch, 1.0);
+  assert.equal(DEFAULT_SPEECH_SETTINGS.volume, 1.0);
+});
+
+test('SpeechFormatter converts UI currency, units, markdown, and symbols into natural speech', () => {
+  assert.equal(formatTextForSpeech('₹1,500/day'), 'fifteen hundred rupees per day.');
+  assert.equal(
+    formatTextForSpeech('**Painter** · 4 km · 5 yrs exp'),
+    'Painter, 4 kilometres, 5 years of experience.'
+  );
+  assert.equal(
+    formatTextForSpeech('See https://voicehire-livid.vercel.app for details'),
+    'See the website link for details.'
+  );
 });
 
 test('splitIntoSpeechChunks splits at natural sentence boundaries cleanly', () => {

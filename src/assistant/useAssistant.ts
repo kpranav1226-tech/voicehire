@@ -42,6 +42,9 @@ export interface AssistantContextValue {
   startMic: () => void;
   stopMic: () => void;
   submitUtterance: (text: string) => Promise<void>;
+  isPaused: boolean;
+  pauseSpeakingNow: () => void;
+  resumeSpeakingNow: () => void;
   stopSpeakingNow: () => void;
   repeatLast: () => void;
   cancelPending: () => void;
