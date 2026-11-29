@@ -36,8 +36,16 @@ export function HireWorkersPage() {
   const navigate = useNavigate();
 
   const [viewMode, setViewMode] = useState<'workers' | 'jobs'>('workers');
+  const paramsKey = searchParams.toString();
+  const [prevParamsKey, setPrevParamsKey] = useState(paramsKey);
   const [query, setQuery] = useState(searchParams.get('q') || '');
   const [professionFilter, setProfessionFilter] = useState(searchParams.get('profession') || '');
+
+  if (paramsKey !== prevParamsKey) {
+    setPrevParamsKey(paramsKey);
+    setQuery(searchParams.get('q') || '');
+    setProfessionFilter(searchParams.get('profession') || '');
+  }
   const cityParam = searchParams.get('city') || '';
   const stateParam = searchParams.get('state') || '';
   const scopeParam = searchParams.get('scope') === 'india' ? 'india' : undefined;
