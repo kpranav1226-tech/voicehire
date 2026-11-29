@@ -391,6 +391,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           pendingProposal,
           pendingConfirmation,
           activeWorkflow,
+          previousAssistantReply: lastSpokenRef.current,
         });
 
         if (plan.updatedSearchContext) {
@@ -590,23 +591,37 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
             let list = searchWorkers('', {
               profession: act.profession || undefined,
+              skill: act.skill,
               city: targetCity,
               state: targetState,
               location: !targetCity && !targetState ? act.location : undefined,
               scope: targetScope,
               availability: act.availableOnly ? 'available' : undefined,
+              language: act.languageFilter,
+              minExperience: act.minExperience,
+              minRating: act.minRating,
             });
             let usedNearbyFallback = false;
             if (list.length === 0 && (targetCity || act.location)) {
               const broader = searchWorkers('', {
                 profession: act.profession || undefined,
+                skill: act.skill,
                 state: targetState,
                 scope: targetState ? 'state' : 'india',
+                availability: act.availableOnly ? 'available' : undefined,
+                language: act.languageFilter,
+                minExperience: act.minExperience,
+                minRating: act.minRating,
               });
               if (broader.length > 0) {
                 list = broader;
                 usedNearbyFallback = true;
               }
+            }
+            if (act.sortBy === 'cheapest') {
+              list = [...list].sort((a, b) => a.minimumWage - b.minimumWage || b.rating - a.rating);
+            } else if (act.sortBy === 'highest_rated') {
+              list = [...list].sort((a, b) => b.rating - a.rating || b.yearsExperience - a.yearsExperience);
             }
             if (act.limit && act.limit > 0) list = list.slice(0, act.limit);
 

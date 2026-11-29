@@ -26,7 +26,7 @@ import { useLanguage } from '../i18n/useLanguage.ts';
 import { localizeJob, localizeWorker } from '../engine/contentLocalizer.ts';
 import { LocationIndicator } from '../components/voice/LocationIndicator';
 import { PortfolioManager } from '../components/profile/PortfolioManager';
-import type { Profession, Worker, Job } from '../types/index.ts';
+import type { Profession, Worker, Job, Language } from '../types/index.ts';
 
 const PROFESSIONS = Object.entries(PROFESSION_LABELS) as [Profession, string][];
 
@@ -43,6 +43,9 @@ export function HireWorkersPage() {
   const scopeParam = searchParams.get('scope') === 'india' ? 'india' : undefined;
   const [availabilityFilter, setAvailabilityFilter] = useState('');
   const [maxWageFilter, setMaxWageFilter] = useState('');
+  const [languageFilter, setLanguageFilter] = useState('');
+  const [minRatingFilter, setMinRatingFilter] = useState('');
+  const [minExperienceFilter, setMinExperienceFilter] = useState('');
   const [showFilters, setShowFilters] = useState(false);
 
   const [selectedWorker, setSelectedWorker] = useState<Worker | null>(null);
@@ -57,9 +60,12 @@ export function HireWorkersPage() {
       state: stateParam || undefined,
       scope: scopeParam,
       availability: availabilityFilter || undefined,
+      language: (languageFilter || undefined) as Language | undefined,
+      minRating: minRatingFilter ? Number(minRatingFilter) : undefined,
+      minExperience: minExperienceFilter ? Number(minExperienceFilter) : undefined,
       maxWage: maxWageFilter ? Number(maxWageFilter) : undefined,
     });
-  }, [query, professionFilter, cityParam, stateParam, scopeParam, availabilityFilter, maxWageFilter]);
+  }, [query, professionFilter, cityParam, stateParam, scopeParam, availabilityFilter, languageFilter, minRatingFilter, minExperienceFilter, maxWageFilter]);
 
   const allWorkers = useMemo(() => getWorkers(), []);
   const jobs = jobsList;
@@ -199,7 +205,7 @@ export function HireWorkersPage() {
             </div>
 
             {showFilters && (
-              <div className="pt-4 border-t border-surface-200 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="pt-4 border-t border-surface-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 <Select
                   label="Availability"
                   options={[
@@ -209,6 +215,38 @@ export function HireWorkersPage() {
                   placeholder="Any availability"
                   value={availabilityFilter}
                   onChange={(e) => setAvailabilityFilter(e.target.value)}
+                />
+                <Select
+                  label="Language"
+                  options={Object.entries(LANGUAGE_REGISTRY).map(([code, meta]) => ({
+                    value: code,
+                    label: meta.englishName,
+                  }))}
+                  placeholder="Any language"
+                  value={languageFilter}
+                  onChange={(e) => setLanguageFilter(e.target.value)}
+                />
+                <Select
+                  label="Min Rating"
+                  options={[
+                    { value: '4.5', label: '4.5★ & above' },
+                    { value: '4.0', label: '4.0★ & above' },
+                    { value: '3.5', label: '3.5★ & above' },
+                  ]}
+                  placeholder="Any rating"
+                  value={minRatingFilter}
+                  onChange={(e) => setMinRatingFilter(e.target.value)}
+                />
+                <Select
+                  label="Experience"
+                  options={[
+                    { value: '3', label: '3+ years' },
+                    { value: '5', label: '5+ years' },
+                    { value: '10', label: '10+ years' },
+                  ]}
+                  placeholder="Any experience"
+                  value={minExperienceFilter}
+                  onChange={(e) => setMinExperienceFilter(e.target.value)}
                 />
                 <Input
                   label="Max Daily Rate (₹)"
@@ -227,13 +265,16 @@ export function HireWorkersPage() {
               Showing {workers.length} worker{workers.length !== 1 ? 's' : ''}
               {professionFilter && ` · ${PROFESSION_LABELS[professionFilter as Profession]}`}
             </span>
-            {(query || professionFilter || availabilityFilter || maxWageFilter) && (
+            {(query || professionFilter || availabilityFilter || languageFilter || minRatingFilter || minExperienceFilter || maxWageFilter) && (
               <button
                 type="button"
                 onClick={() => {
                   setQuery('');
                   setProfessionFilter('');
                   setAvailabilityFilter('');
+                  setLanguageFilter('');
+                  setMinRatingFilter('');
+                  setMinExperienceFilter('');
                   setMaxWageFilter('');
                 }}
                 className="text-primary-700 font-semibold hover:underline cursor-pointer"
@@ -256,6 +297,9 @@ export function HireWorkersPage() {
                     setQuery('');
                     setProfessionFilter('');
                     setAvailabilityFilter('');
+                    setLanguageFilter('');
+                    setMinRatingFilter('');
+                    setMinExperienceFilter('');
                     setMaxWageFilter('');
                   }}
                 >

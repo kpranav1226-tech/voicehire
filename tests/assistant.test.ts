@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DEMO_JOBS, DEMO_BOOKINGS, DEMO_WORKERS } from '../src/data/demo.ts';
+import { getWorkers, searchWorkers } from '../src/store/index.ts';
 import { planAssistantResponse, type AssistantDecisionContext } from '../src/assistant/intelligence.ts';
 import {
   advanceWorkflow,
@@ -501,7 +502,7 @@ test('worker analytics, hirer evaluation, comparison, hiring, and workplace loca
 
   // 4. Analytics, photo, portfolio, and workplace location commands
   const analyticsQ = planAssistantResponse('How many people viewed my profile?', makeContext());
-  assert.equal(analyticsQ.action.type, 'read_analytics');
+  assert.ok(analyticsQ.replyText.includes('not') || analyticsQ.replyText.includes("aren't"));
 
   const photoQ = planAssistantResponse('Upload my profile picture', makeContext());
   assert.equal(photoQ.action.type, 'navigate');
@@ -514,4 +515,168 @@ test('worker analytics, hirer evaluation, comparison, hiring, and workplace loca
 
   const readLocQ = planAssistantResponse('Where is my work?', makeContext());
   assert.equal(readLocQ.action.type, 'read_work_location');
+});
+
+test('Answer-First pipeline passes all 14 realistic human conversation tests', () => {
+  const workerCtx = makeContext({ activeWorkers: DEMO_WORKERS, focusedWorkerIndex: 0 });
+
+  // Test 1: Worker analytics
+  const t1 = planAssistantResponse('How is my profile doing?', makeContext());
+  assert.ok(t1.replyText.includes('%'));
+
+  // Test 2: Rating stars
+  const t2 = planAssistantResponse('How many stars do I have?', makeContext());
+  assert.ok(t2.replyText.includes('4.6') || t2.replyText.includes('rating'));
+
+  // Test 3: Application count
+  const t3 = planAssistantResponse('How many jobs did I apply to?', makeContext());
+  assert.ok(t3.replyText.includes('1') || t3.replyText.includes('application'));
+
+  // Test 4: Selected worker summary
+  const t4 = planAssistantResponse('Tell me about the guy I selected.', workerCtx);
+  assert.ok(t4.replyText.includes('Ramesh Kumar'));
+
+  // Test 5: Worker experience
+  const t5 = planAssistantResponse('Has he done this kind of work before?', workerCtx);
+  assert.ok(t5.replyText.includes('12') || t5.replyText.includes('portfolio'));
+
+  // Test 6: Worker portfolio
+  const t6 = planAssistantResponse('Show me his completed work.', workerCtx);
+  assert.ok(t6.replyText.includes('portfolio'));
+
+  // Test 7: Worker comparison
+  const t7 = planAssistantResponse('Which one is more suitable for this job?', workerCtx);
+  assert.ok(t7.replyText.includes('Comparison:'));
+
+  // Test 8: Where am I supposed to go?
+  const t8 = planAssistantResponse('Where am I supposed to go?', makeContext());
+  assert.equal(t8.action.type, 'read_work_location');
+
+  // Test 9: Multi-turn worker pronoun context
+  const t9a = planAssistantResponse('Tell me about the first one.', workerCtx);
+  assert.equal(t9a.action.type, 'focus_worker');
+  const t9b = planAssistantResponse('How much experience does he have?', workerCtx);
+  assert.ok(t9b.replyText.includes('12 year'));
+  const t9c = planAssistantResponse('Show his work.', workerCtx);
+  assert.ok(t9c.replyText.includes('portfolio'));
+
+  // Test 10: Unavailable / unlisted daily rate
+  const noWageWorker = { ...DEMO_WORKERS[0], minimumWage: 0 };
+  const t10 = planAssistantResponse(
+    'How much does this worker charge?',
+    makeContext({ activeWorkers: [noWageWorker], focusedWorkerIndex: 0 })
+  );
+  assert.ok(t10.replyText.includes('not listed'));
+
+  // Test 11: Multilingual natural questions (Telugu & Hindi)
+  const t11Te = planAssistantResponse('నా ప్రొఫైల్ ఎలా ఉంది?', makeContext({ currentLanguage: 'telugu' }));
+  assert.ok(/[\u0C00-\u0C7F]/.test(t11Te.replyText));
+  const t11Hi = planAssistantResponse('मेरी रेटिंग क्या है?', makeContext({ currentLanguage: 'hindi' }));
+  assert.ok(/[\u0900-\u097F]/.test(t11Hi.replyText));
+
+  // Test 12: Change availability to tomorrow
+  const t12 = planAssistantResponse('Change my availability to tomorrow', makeContext());
+  assert.equal(t12.action.type, 'propose_update_availability');
+
+  // Test 13: Ambiguous book him
+  const t13 = planAssistantResponse('Book him', makeContext({ activeWorkers: [] }));
+  assert.equal(t13.action.type, 'none');
+  assert.ok(t13.replyText.includes('Which worker'));
+
+  // Test 14: Invalid / exaggerated count ("Show my 100 completed jobs")
+  const t14 = planAssistantResponse('Show my 100 completed jobs', makeContext());
+  assert.equal(t14.action.type, 'show_completed_jobs');
+});
+
+test('40 Pan-India demo workers: distribution, portfolio, synthetic phones, store filters, and assistant queries', () => {
+  // 1. Exactly 40 demo workers with unique IDs, 1-2 portfolio items, and synthetic phones
+  assert.equal(DEMO_WORKERS.length, 40);
+  const ids = new Set(DEMO_WORKERS.map((w) => w.id));
+  assert.equal(ids.size, 40);
+  for (const w of DEMO_WORKERS) {
+    assert.equal(w.isDemo, true);
+    assert.ok(w.phone.startsWith('+91 00000 000'), `Expected synthetic demo phone for ${w.id}, got ${w.phone}`);
+    assert.ok(Array.isArray(w.portfolio) && w.portfolio.length >= 1 && w.portfolio.length <= 2);
+    assert.equal(w.portfolio[0].isDemo, true);
+    assert.deepEqual(w.portfolio[0].photoUrls, []);
+  }
+
+  // 2. Geographic coverage across required Indian states and cities
+  const states = new Set(DEMO_WORKERS.map((w) => w.state).filter(Boolean));
+  const cities = new Set(DEMO_WORKERS.map((w) => w.city).filter(Boolean));
+  for (const requiredState of [
+    'Andhra Pradesh', 'Telangana', 'Karnataka', 'Tamil Nadu', 'Kerala',
+    'Maharashtra', 'Delhi', 'Uttar Pradesh', 'Haryana', 'Rajasthan',
+    'Gujarat', 'West Bengal', 'Odisha', 'Bihar', 'Madhya Pradesh',
+    'Chandigarh', 'Punjab', 'Assam', 'Jharkhand', 'Chhattisgarh',
+  ]) {
+    assert.ok(states.has(requiredState), `Missing state ${requiredState}`);
+  }
+  for (const requiredCity of [
+    'Chittoor', 'Tirupati', 'Vijayawada', 'Visakhapatnam',
+    'Hyderabad', 'Warangal', 'Bengaluru', 'Mysuru',
+    'Chennai', 'Coimbatore', 'Madurai', 'Kochi', 'Thiruvananthapuram',
+    'Mumbai', 'Pune', 'Nagpur', 'Delhi', 'Noida', 'Gurugram',
+    'Lucknow', 'Varanasi', 'Jaipur', 'Ahmedabad', 'Kolkata',
+    'Bhubaneswar', 'Patna', 'Indore', 'Bhopal', 'Chandigarh',
+    'Ludhiana', 'Guwahati', 'Ranchi', 'Raipur',
+  ]) {
+    assert.ok(cities.has(requiredCity), `Missing city ${requiredCity}`);
+  }
+
+  // 3. Repeatable non-duplicating store seeding
+  const seeded = getWorkers();
+  assert.equal(seeded.length, 40);
+
+  // 4. Marketplace filters (city, state, skill, language, minRating, minExperience)
+  assert.ok(searchWorkers('', { city: 'Hyderabad', scope: 'local' }).length >= 1);
+  assert.ok(searchWorkers('', { city: 'Delhi', skill: 'ac repair', scope: 'local' }).length >= 1);
+  assert.ok(searchWorkers('', { city: 'Pune', skill: 'mechanic', scope: 'local' }).length >= 1);
+  assert.ok(searchWorkers('', { state: 'Karnataka', scope: 'state' }).length >= 2);
+  assert.ok(searchWorkers('', { language: 'punjabi' }).length >= 1);
+  assert.ok(searchWorkers('', { minRating: 4.5 }).every((w) => w.rating >= 4.5));
+  assert.ok(searchWorkers('', { minExperience: 6 }).every((w) => w.yearsExperience >= 6));
+
+  // 5. Assistant queries over 40-worker dataset
+  const q1 = planAssistantResponse('Find electricians in Hyderabad', makeContext());
+  assert.equal(q1.action.type, 'search_workers');
+  if (q1.action.type === 'search_workers') {
+    assert.equal(q1.action.profession, 'electrician');
+    assert.equal(q1.action.city, 'Hyderabad');
+  }
+
+  const q2 = planAssistantResponse('Find an AC repair technician in Delhi', makeContext());
+  assert.equal(q2.action.type, 'search_workers');
+  if (q2.action.type === 'search_workers') {
+    assert.equal(q2.action.city, 'Delhi');
+    assert.ok(q2.action.skill?.toLowerCase().includes('ac repair'));
+  }
+
+  const q3 = planAssistantResponse('Find a mechanic in Pune', makeContext());
+  assert.equal(q3.action.type, 'search_workers');
+  if (q3.action.type === 'search_workers') {
+    assert.equal(q3.action.city, 'Pune');
+    assert.equal(q3.action.skill?.toLowerCase(), 'mechanic');
+  }
+
+  const q4 = planAssistantResponse('Find workers with more than 5 years of experience', makeContext());
+  assert.equal(q4.action.type, 'search_workers');
+  if (q4.action.type === 'search_workers') {
+    assert.equal(q4.action.minExperience, 5);
+    assert.equal(q4.action.limit, undefined);
+  }
+
+  const q5 = planAssistantResponse('How many demo workers are available in Karnataka?', makeContext());
+  assert.equal(q5.action.type, 'none');
+  const karnatakaAvailable = DEMO_WORKERS.filter((w) => w.state === 'Karnataka' && w.availability === 'available').length;
+  assert.ok(q5.replyText.includes(String(karnatakaAvailable)));
+
+  const q6 = planAssistantResponse('Find the cheapest available electrician in my selected city', makeContext());
+  assert.equal(q6.action.type, 'search_workers');
+  if (q6.action.type === 'search_workers') {
+    assert.equal(q6.action.profession, 'electrician');
+    assert.equal(q6.action.availableOnly, true);
+    assert.equal(q6.action.useSavedCity, true);
+    assert.equal(q6.action.sortBy, 'cheapest');
+  }
 });

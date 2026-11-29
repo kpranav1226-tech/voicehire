@@ -4,8 +4,45 @@
 // NOTE: All worker profiles below are SIMULATED demo data.
 // They do not represent real individuals.
 
-import type { Worker, Job, Booking, Customer } from '../types/index.ts';
+import type { Worker, Job, Booking, Customer, PortfolioItem } from '../types/index.ts';
 import { PAN_INDIA_DEMO_JOBS, PAN_INDIA_DEMO_WORKERS } from './panIndiaDemo.ts';
+
+function buildDemoPortfolio(w: Worker, idx: number): PortfolioItem[] {
+  if (w.portfolio && w.portfolio.length > 0) return w.portfolio;
+  const city = w.city ?? 'Chittoor';
+  const primarySkill = w.skills[0] ?? w.profession;
+  const secondarySkill = w.skills[1] ?? primarySkill;
+  return [
+    {
+      id: `pf_demo_${w.id}_1`,
+      title: `${primarySkill} Project in ${city}`,
+      description: `Completed residential ${primarySkill.toLowerCase()} work in ${w.location} (simulated demo project).`,
+      category: w.profession,
+      photoUrls: [],
+      completionPeriod: idx % 2 === 0 ? 'Oct 2026' : 'Nov 2026',
+      location: city,
+      skills: w.skills.slice(0, 2),
+      createdAt: w.joinedDate,
+      isDemo: true,
+    },
+    ...(w.skills.length > 1
+      ? [
+          {
+            id: `pf_demo_${w.id}_2`,
+            title: `${secondarySkill} Service (${city})`,
+            description: `Local ${secondarySkill.toLowerCase()} assignment completed in ${city} (simulated demo project).`,
+            category: w.profession,
+            photoUrls: [],
+            completionPeriod: 'Sep 2026',
+            location: city,
+            skills: [secondarySkill],
+            createdAt: w.joinedDate,
+            isDemo: true,
+          },
+        ]
+      : []),
+  ];
+}
 
 const CHITTOOR_DEMO_WORKERS: Worker[] = [
   {
@@ -154,7 +191,7 @@ const CHITTOOR_DEMO_WORKERS: Worker[] = [
   },
 ];
 
-export const DEMO_WORKERS: Worker[] = [
+const RAW_DEMO_WORKERS: Worker[] = [
   ...CHITTOOR_DEMO_WORKERS.map((w) => ({
     ...w,
     city: w.location.includes('Kuppam')
@@ -170,6 +207,12 @@ export const DEMO_WORKERS: Worker[] = [
   })),
   ...PAN_INDIA_DEMO_WORKERS,
 ];
+
+export const DEMO_WORKERS: Worker[] = RAW_DEMO_WORKERS.map((w, idx) => ({
+  ...w,
+  phone: `+91 00000 ${String(idx + 1).padStart(5, '0')}`,
+  portfolio: buildDemoPortfolio(w, idx),
+}));
 
 export const DEMO_CUSTOMERS: Customer[] = [
   {

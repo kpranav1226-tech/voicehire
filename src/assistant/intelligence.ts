@@ -22,6 +22,9 @@ import { formatQaTemplate } from './qaTemplates.ts';
 import { matchWorkersToJob } from '../engine/matching.ts';
 import { parseLocationFromSpeech } from '../data/indiaLocations.ts';
 import { compareTwoWorkers, evaluateWorkerProfile } from '../engine/workerEvaluation.ts';
+import { classifyConversationalQuestion } from './questionClassifier.ts';
+import { retrieveAnalyticsAnswer, retrieveSelectedWorkerAspect } from './dataRetriever.ts';
+import { validateAssistantReply } from './responseValidator.ts';
 
 export type PendingProposal =
   | { type: 'navigate'; path: string; label: string };
@@ -57,6 +60,7 @@ export interface AssistantDecisionContext {
   pendingProposal: PendingProposal | null;
   pendingConfirmation: PendingConfirmation | null;
   activeWorkflow?: ActiveWorkflow | null;
+  previousAssistantReply?: string;
 }
 
 export interface ProfilePatch {
@@ -101,7 +105,22 @@ export type AssistantAction =
   | { type: 'start_customer_registration'; utterance: string }
   | { type: 'start_job_posting'; utterance: string }
   | { type: 'advance_workflow'; utterance: string }
-  | { type: 'search_workers'; profession?: Profession | ''; location?: string; city?: string; state?: string; scope?: 'local' | 'state' | 'india'; availableOnly?: boolean; limit?: number; useSavedCity?: boolean }
+  | {
+      type: 'search_workers';
+      profession?: Profession | '';
+      skill?: string;
+      location?: string;
+      city?: string;
+      state?: string;
+      scope?: 'local' | 'state' | 'india';
+      availableOnly?: boolean;
+      minExperience?: number;
+      minRating?: number;
+      languageFilter?: Language;
+      sortBy?: 'cheapest' | 'highest_rated';
+      limit?: number;
+      useSavedCity?: boolean;
+    }
   | { type: 'focus_worker'; index: number }
   | { type: 'read_worker_details'; index: number }
   | { type: 'propose_confirm_booking'; booking: Booking }
@@ -312,7 +331,105 @@ export function planAssistantResponse(
     return { replyText: '', action: { type: 'read_worker_details', index: ctx.focusedWorkerIndex ?? 0 } };
   }
 
-  // 5d. Hirer Context Follow-Ups, Evaluation, Comparison & Hiring
+  // 5d. Answer-First Question Classifier (Analytics, Worker Evaluation, Hiring, Workplace Location)
+  const qClass = classifyConversationalQuestion(text);
+  if (qClass.category === 'GET_WORK_LOCATION') {
+    return { replyText: '', action: { type: 'read_work_location' } };
+  }
+  if (
+    qClass.category === 'GET_ANALYTICS_SUMMARY' ||
+    qClass.category === 'GET_RATING' ||
+    qClass.category === 'GET_APPLICATION_COUNT' ||
+    qClass.category === 'GET_PROFILE_VIEWS' ||
+    qClass.category === 'GET_IMPROVEMENT_TIPS' ||
+    qClass.category === 'GET_SKILL_PERFORMANCE'
+  ) {
+    const kindMap = {
+      GET_ANALYTICS_SUMMARY: 'summary',
+      GET_RATING: 'rating',
+      GET_APPLICATION_COUNT: 'applications',
+      GET_PROFILE_VIEWS: 'views',
+      GET_IMPROVEMENT_TIPS: 'improve',
+      GET_SKILL_PERFORMANCE: 'skills',
+    } as const;
+    const retrieved = retrieveAnalyticsAnswer(
+      kindMap[qClass.category],
+      ctx.currentUser,
+      ctx.availableWorkers ?? [],
+      ctx.userBookings,
+      ctx.activeJobs,
+      lang
+    );
+    return {
+      replyText: validateAssistantReply(retrieved.reply, {
+        language: lang,
+        previousAssistantReply: ctx.previousAssistantReply,
+      }),
+      action: retrieved.navigateTo ? { type: 'navigate', path: retrieved.navigateTo } : { type: 'none' },
+    };
+  }
+
+  if (qClass.category === 'COMPARE_WORKERS') {
+    const pool = ctx.activeWorkers ?? [];
+    if (pool.length >= 2) {
+      return {
+        replyText: validateAssistantReply(compareTwoWorkers(pool[0], pool[1], lang), {
+          language: lang,
+          previousAssistantReply: ctx.previousAssistantReply,
+        }),
+        action: { type: 'none' },
+      };
+    }
+    return {
+      replyText: 'Please search for workers first so I have at least two workers to compare.',
+      action: { type: 'none' },
+    };
+  }
+
+  if (qClass.category === 'HIRE_SELECTED_WORKER') {
+    const pool = ctx.activeWorkers ?? [];
+    const ord = qClass.ordinalIndex ?? ctx.focusedWorkerIndex ?? 0;
+    const targetW = pool[ord];
+    if (!targetW) {
+      return {
+        replyText: 'Which worker would you like to hire? Please search for workers first.',
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+      };
+    }
+    const wName = transliterateText(targetW.name, lang);
+    return {
+      replyText: `Should I send a hiring request to ${wName} (${localizeProfession(targetW.profession, lang)}, ${formatRupeesForLang(targetW.minimumWage, lang)}/day)? Say confirm to proceed.`,
+      action: { type: 'propose_hire_worker', worker: targetW },
+      nextConfirmation: { type: 'hire_worker', worker: targetW },
+    };
+  }
+
+  if (qClass.category === 'GET_SELECTED_WORKER_FIELD') {
+    const pool = ctx.activeWorkers ?? [];
+    const idx = qClass.ordinalIndex ?? ctx.focusedWorkerIndex ?? 0;
+    const targetW = pool[idx];
+    if (!targetW) {
+      return {
+        replyText: 'Please search for workers first so I know which worker you are asking about.',
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+      };
+    }
+    if (qClass.ordinalIndex !== null && qClass.ordinalIndex !== undefined && qClass.workerAspect === 'summary') {
+      return { replyText: '', action: { type: 'focus_worker', index: idx } };
+    }
+    const answer = retrieveSelectedWorkerAspect(targetW, qClass.workerAspect ?? 'summary', lang);
+    return {
+      replyText: validateAssistantReply(answer, {
+        language: lang,
+        previousAssistantReply: ctx.previousAssistantReply,
+      }),
+      action: { type: 'none' },
+    };
+  }
+
+  // 5e. Legacy Worker Follow-Ups & Profile/Portfolio/Location Commands
   if (
     /\b(?:tell me about|what about)\s+(?:the\s+)?(?:first|second|third|1st|2nd|3rd|him|her|this one)\b/i.test(lower) &&
     (ctx.activeWorkers?.length ?? 0) > 0
@@ -416,44 +533,65 @@ export function planAssistantResponse(
   if (/\b(where is my work|read (?:the )?work address|show (?:me )?(?:the )?workplace map|open (?:the )?location in maps|show my work location)\b/i.test(lower)) {
     return { replyText: '', action: { type: 'read_work_location' } };
   }
+  const hasWorkerSearchVerb = /\b(?:find|show|search|get)\b/i.test(lower);
+  const extProf = resolveExtendedProfession(lower);
+  const hasWorkerSearchTarget =
+    /\b(?:electricians?|plumbers?|painters?|carpenters?|decorators?|helpers?|workers?|masons?|drivers?|cleaners?|mechanics?|cooks?|technicians?|welders?|tailors?|gardeners?|pest\s*control|ac\s*repair|appliance\s*repair)\b/i.test(
+      lower
+    ) || Boolean(extProf.profession);
   if (
     (
-      /\b(?:find|show|search|get)\s+(?:(?:\d+|one|two|three|four|five)\s+)?(?:(?:local|nearby|available|my)\s+)*(?:electricians?|plumbers?|painters?|carpenters?|decorators?|helpers?|workers?|masons?|drivers?|cleaners?|mechanics?|cooks?)\b/i.test(
-        lower
-      ) ||
-      (/\b(?:workers?|electricians?|plumbers?|painters?|carpenters?)\b/i.test(lower) && /\b(?:near me|nearby|local|in my city)\b/i.test(lower)) ||
+      (hasWorkerSearchVerb && hasWorkerSearchTarget) ||
+      (/\b(?:workers?|electricians?|plumbers?|painters?|carpenters?)\b/i.test(lower) && /\b(?:near me|nearby|local|in my city|my selected city)\b/i.test(lower)) ||
       (/(?:పనివారు|పనివారిని|कामगार)/.test(text) && /(?:దగ్గర|స్థానిక|आस-पास|पास|स्थानीय)/.test(text))
     ) &&
     !/\bjobs?\b/i.test(lower)
   ) {
     const parsedW = parseWorkerJobSearchSpeech(text);
     const locParsed = parseLocationFromSpeech(text);
-    const ext = resolveExtendedProfession(lower);
-    const numMatch = lower.match(/\b(\d+|one|two|three|four|five)\b/);
+    const ext = extProf;
+    const expMatch = lower.match(/(?:more than|over|at least|minimum|min|>)\s*(\d+)\s*(?:years?|yrs?)|(\d+)\+?\s*(?:years?|yrs?)\s*(?:of\s*)?(?:experience|exp)/i);
+    const minExperience = expMatch ? Number(expMatch[1] ?? expMatch[2]) : undefined;
+    const ratingMatch = lower.match(/(?:rating\s*(?:above|over|at least|>=?)|at least)\s*(\d(?:\.\d)?)\s*(?:stars?|★)?/i);
+    const minRating = ratingMatch ? Number(ratingMatch[1]) : undefined;
+    const numMatch = lower.match(/\b(\d+|one|two|three|four|five)\b(?!\s*(?:years?|yrs?|stars?|★|rs\b|rupees?))/i);
     const wordToNum: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
     const limit = numMatch ? (wordToNum[numMatch[1]] ?? Number(numMatch[1])) : undefined;
+    const skillMatch = lower.match(/\b(ac\s*repair|appliance\s*repair|pest\s*control|mechanic|welder|mason|tailor|gardener|house\s*clean(?:ing|er)?|construction)\b/i);
+    const skill = skillMatch ? skillMatch[1].replace(/\s+/g, ' ').trim() : undefined;
+    const sortBy: 'cheapest' | 'highest_rated' | undefined = /\b(?:highest[- ]rated|top[- ]rated|best)\b/i.test(lower)
+      ? 'highest_rated'
+      : /\b(?:cheapest|lowest[- ]rate|lowest[- ]price|most affordable)\b/i.test(lower)
+        ? 'cheapest'
+        : undefined;
+    const explicitLocalPhrase =
+      /\b(?:local|near me|nearby|in my city|my selected city|my area)\b/i.test(lower) ||
+      /(?:దగ్గర|స్థానిక|आस-पास|पास|स्थानीय)/.test(text);
     const wantsLocal =
       !locParsed.city &&
-      !locParsed.state &&
       !locParsed.isAllIndia &&
-      (/\b(?:local|near me|nearby|in my city|my area)\b/i.test(lower) || /(?:దగ్గర|స్థానిక|आस-पास|पास|स्थानीय)/.test(text));
+      explicitLocalPhrase;
     return {
       replyText: '',
       action: {
         type: 'search_workers',
         profession: parsedW.profession || ext.profession || '',
-        location: locParsed.city ?? locParsed.state ?? parsedW.location,
+        skill,
+        location: wantsLocal ? undefined : (locParsed.city ?? locParsed.state ?? parsedW.location),
         city: locParsed.city,
-        state: locParsed.state,
+        state: wantsLocal ? undefined : locParsed.state,
         scope: locParsed.isAllIndia ? 'india' : locParsed.city ? 'local' : locParsed.state ? 'state' : undefined,
         availableOnly: /\bavailable|today|tomorrow|now\b/i.test(lower),
+        minExperience,
+        minRating,
+        sortBy,
         limit,
         useSavedCity: wantsLocal,
       },
     };
   }
 
-  if (/\b(?:show|view)\s+(?:my\s+)?completed\s+(?:jobs?|bookings?|work)\b/i.test(lower)) {
+  if (/\b(?:show|view)\s+(?:my\s+)?(?:\d+\s+)?completed\s+(?:jobs?|bookings?|work)\b/i.test(lower)) {
     return { replyText: '', action: { type: 'show_completed_jobs' } };
   }
 
@@ -1050,9 +1188,14 @@ export function planAssistantResponse(
         nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
       };
     }
-    const pool = allWorkers.filter(
-      (w) => (!activeProf || w.profession === activeProf) && (!nlu.concepts.has('AVAILABLE') || w.availability === 'available')
-    );
+    const locFilter = parseLocationFromSpeech(text);
+    const pool = allWorkers.filter((w) => {
+      if (activeProf && w.profession !== activeProf) return false;
+      if (nlu.concepts.has('AVAILABLE') && w.availability !== 'available') return false;
+      if (locFilter.city && (w.city || '').toLowerCase() !== locFilter.city.toLowerCase() && !w.location.toLowerCase().includes(locFilter.city.toLowerCase())) return false;
+      if (locFilter.state && (w.state || '').toLowerCase() !== locFilter.state.toLowerCase()) return false;
+      return true;
+    });
     if (pool.length === 0) {
       return { replyText: getAssistantPhrase(lang, 'noWorkersFound'), action: { type: 'none' } };
     }
@@ -1177,9 +1320,17 @@ export function planAssistantResponse(
     };
   }
 
-  // 12. Smart Fallback
+  // 12. Smart Clarification Fallback (never repeat generic welcome)
+  const clarifyByLang: Partial<Record<Language, string>> = {
+    english: "I didn't understand that clearly. You can ask about jobs, workers, your analytics, bookings, or say help.",
+    telugu: 'నాకు స్పష్టంగా అర్థం కాలేదు. మీరు ఉద్యోగాలు, పనివారు, మీ ప్రొఫైల్ వివరాలు లేదా బుకింగ్‌ల గురించి అడగవచ్చు.',
+    hindi: 'मुझे यह स्पष्ट रूप से समझ नहीं आया। आप काम, कामगारों, अपनी प्रोफ़ाइल या बुकिंग के बारे में पूछ सकते हैं।',
+  };
   return {
-    replyText: getAssistantPhrase(lang, 'welcome'),
+    replyText: validateAssistantReply(
+      clarifyByLang[lang] ?? getAssistantPhrase(lang, 'didNotHear'),
+      { language: lang, previousAssistantReply: ctx.previousAssistantReply }
+    ),
     action: { type: 'none' },
   };
 }

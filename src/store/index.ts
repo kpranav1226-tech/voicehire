@@ -2,7 +2,7 @@
 // VoiceHire — localStorage Persistence Store
 // ============================================================
 
-import type { Worker, Job, Booking, Customer } from '../types/index.ts';
+import type { Worker, Job, Booking, Customer, Language } from '../types/index.ts';
 import { DEMO_WORKERS, DEMO_JOBS, DEMO_BOOKINGS, DEMO_CUSTOMERS } from '../data/demo.ts';
 import type { SavedUserLocation } from '../engine/location.ts';
 import { findStateForCity } from '../data/indiaLocations.ts';
@@ -18,6 +18,9 @@ const STORAGE_KEYS = {
 } as const;
 
 function loadFromStorage<T>(key: string, fallback: T[]): T[] {
+  if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') {
+    return fallback;
+  }
   try {
     const raw = localStorage.getItem(key);
     if (raw) {
@@ -25,12 +28,17 @@ function loadFromStorage<T>(key: string, fallback: T[]): T[] {
     }
   } catch {
     // corrupted data — reset
-    localStorage.removeItem(key);
+    if (typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(key);
+    }
   }
   return fallback;
 }
 
 function saveToStorage<T>(key: string, data: T[]): void {
+  if (typeof localStorage === 'undefined' || typeof localStorage.setItem !== 'function') {
+    return;
+  }
   try {
     localStorage.setItem(key, JSON.stringify(data));
   } catch {
@@ -41,7 +49,32 @@ function saveToStorage<T>(key: string, data: T[]): void {
 // ---- Workers ----
 
 export function getWorkers(): Worker[] {
-  return loadFromStorage<Worker>(STORAGE_KEYS.workers, DEMO_WORKERS);
+  const stored = loadFromStorage<Worker>(STORAGE_KEYS.workers, DEMO_WORKERS);
+  if (stored === DEMO_WORKERS) return DEMO_WORKERS;
+
+  const realWorkers = stored.filter((w) => !w.isDemo);
+  const storedDemoById = new Map(stored.filter((w) => w.isDemo).map((w) => [w.id, w]));
+  const needsSync =
+    storedDemoById.size !== DEMO_WORKERS.length ||
+    DEMO_WORKERS.some((dw) => !storedDemoById.has(dw.id) || !(storedDemoById.get(dw.id)?.portfolio?.length));
+
+  if (!needsSync) return stored;
+
+  const syncedDemos = DEMO_WORKERS.map((dw) => {
+    const existing = storedDemoById.get(dw.id);
+    if (!existing) return dw;
+    return {
+      ...dw,
+      ...existing,
+      city: dw.city,
+      state: dw.state,
+      portfolio: existing.portfolio && existing.portfolio.length > 0 ? existing.portfolio : dw.portfolio,
+    };
+  });
+
+  const merged = [...realWorkers, ...syncedDemos];
+  saveToStorage(STORAGE_KEYS.workers, merged);
+  return merged;
 }
 
 export function getWorkerById(id: string): Worker | undefined {
@@ -61,11 +94,15 @@ export function saveWorker(worker: Worker): void {
 
 export function searchWorkers(query: string, filters?: {
   profession?: string;
+  skill?: string;
   location?: string;
   city?: string;
   state?: string;
   scope?: 'local' | 'state' | 'india';
   availability?: string;
+  language?: Language;
+  minRating?: number;
+  minExperience?: number;
   maxWage?: number;
 }): Worker[] {
   let results = getWorkers();
@@ -85,6 +122,13 @@ export function searchWorkers(query: string, filters?: {
 
   if (filters?.profession) {
     results = results.filter((w) => w.profession === filters.profession);
+  }
+
+  if (filters?.skill) {
+    const sk = filters.skill.toLowerCase();
+    results = results.filter((w) =>
+      w.skills.some((s) => s.toLowerCase().includes(sk) || sk.includes(s.toLowerCase()))
+    );
   }
 
   if (filters?.scope !== 'india') {
@@ -114,6 +158,15 @@ export function searchWorkers(query: string, filters?: {
 
   if (filters?.availability) {
     results = results.filter((w) => w.availability === filters.availability);
+  }
+  if (filters?.language) {
+    results = results.filter((w) => w.languages.includes(filters.language!));
+  }
+  if (filters?.minRating) {
+    results = results.filter((w) => w.rating >= filters.minRating!);
+  }
+  if (filters?.minExperience) {
+    results = results.filter((w) => w.yearsExperience >= filters.minExperience!);
   }
   if (filters?.maxWage) {
     results = results.filter((w) => w.minimumWage <= filters.maxWage!);
