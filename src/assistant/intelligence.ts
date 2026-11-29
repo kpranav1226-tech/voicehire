@@ -44,6 +44,18 @@ export interface AssistantDecisionContext {
   pendingConfirmation: PendingConfirmation | null;
 }
 
+export interface ProfilePatch {
+  name?: string;
+  phone?: string;
+  location?: string;
+  profession?: Profession;
+  dailyWage?: number;
+  experienceYears?: number;
+  availability?: Availability;
+  skills?: string[];
+  bio?: string;
+}
+
 export type AssistantAction =
   | { type: 'none' }
   | { type: 'stop_speaking' }
@@ -66,6 +78,8 @@ export type AssistantAction =
   | { type: 'show_bookings' }
   | { type: 'propose_cancel_booking'; booking: Booking }
   | { type: 'update_location_direct'; location: string }
+  | { type: 'update_profile_fields'; patch: ProfilePatch }
+  | { type: 'read_profile' }
   | { type: 'propose_update_name'; newName: string }
   | { type: 'propose_update_availability'; availability: Availability }
   | { type: 'forward_to_form'; utterance: string };
@@ -186,22 +200,146 @@ export function planAssistantResponse(
     };
   }
 
-  // 6. Profile updates ("Change my location to Tirupati", "Change my name to Pranav", "Change my availability")
-  const changeLocMatch = text.match(/\b(?:change|update|set)\s+(?:my\s+)?location\s+(?:to|as)\s+(.+)/i);
-  if (changeLocMatch || /\bi want to work in\s+([a-z\s]+)/i.test(lower)) {
-    const locSource = changeLocMatch ? changeLocMatch[1] : text;
-    const parsedLoc = parseWorkerProfileSpeech(`in ${locSource}`).location || locSource.replace(/[.!?]+$/, '').trim();
+  // 6. Profile reading & updates for BOTH workers and job providers (customers)
+  if (
+    /\b(what is my profile|show my profile details|read my profile|my profile details|who am i signed in as|what is my (?:wage|rate|phone|mobile|experience|trade|role))\b/i.test(
+      lower
+    )
+  ) {
     if (!ctx.currentUser) {
       return {
-        replyText: 'Please sign in or create your profile first before saving a location. Would you like me to open Profile?',
+        replyText: 'You are not signed in yet. Want me to open Profile so you can sign in as a worker or job provider?',
         action: { type: 'none' },
         nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
       };
     }
     return {
-      replyText: `Got it. I updated your profile location to ${parsedLoc}.`,
-      action: { type: 'update_location_direct', location: parsedLoc },
+      replyText: '',
+      action: { type: 'read_profile' },
     };
+  }
+
+  // Natural profile field extraction (phone, wage, experience, trade, skills, bio, availability, location)
+  const phoneMatch = text.match(/\b(?:phone|mobile|number)\s*(?:to|is|as)?\s*([+\d\s-]{8,16})/i);
+  const wageMatch = text.match(/\b(?:daily\s+)?(?:wage|rate|pay|salary)\s*(?:to|is|as)?\s*₹?\s*(\d{3,5})/i);
+  const expMatch = text.match(/\b(?:experience\s*(?:to|is|as)?\s*(\d{1,2})|(\d{1,2})\s*(?:\+?\s*)?years?\s+(?:of\s+)?experience)\b/i);
+  const bioMatch = text.match(/\b(?:change|update|set)\s+(?:my\s+)?bio\s+(?:to|as)\s+(.+)/i);
+  const skillsMatch = text.match(/\b(?:add|set|update|change)\s+(?:my\s+)?skills?\s+(?:to|as)?\s+(.+)/i);
+  const tradeMatch = /\b(?:change|update|set)\s+(?:my\s+)?(?:trade|profession|work|role)\s+(?:to|as)\s+/i.test(lower);
+  const availDirect =
+    /\b(?:mark|set)\s+(?:me|myself|my\s+status|my\s+availability)\s+(?:as|to)\s+(available|busy|offline)\b/i.test(lower) ||
+    /\bi am (available|busy|offline)\b/i.test(lower);
+
+  const changeLocMatch = text.match(
+    /(?:\b(?:change|update|set)\s+(?:my\s+)?location|\band\s+(?:my\s+)?location)\s+(?:to|as)\s+(.+)/i
+  );
+  if (
+    phoneMatch ||
+    wageMatch ||
+    expMatch ||
+    bioMatch ||
+    skillsMatch ||
+    tradeMatch ||
+    availDirect ||
+    changeLocMatch ||
+    /\bi want to work in\s+([a-z\s]+)/i.test(lower)
+  ) {
+    if (!ctx.currentUser) {
+      return {
+        replyText: 'Please sign in or create a worker or job provider profile first. Want me to open Profile?',
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
+      };
+    }
+
+    const patch: ProfilePatch = {};
+    const summaryParts: string[] = [];
+
+    if (changeLocMatch || /\bi want to work in\s+([a-z\s]+)/i.test(lower)) {
+      const locSource = changeLocMatch ? changeLocMatch[1].split(/\band\b/i)[0] : text;
+      const parsedLoc = parseWorkerProfileSpeech(`in ${locSource}`).location || locSource.replace(/[.!?]+$/, '').trim();
+      if (parsedLoc) {
+        patch.location = parsedLoc;
+        summaryParts.push(`location to ${parsedLoc}`);
+      }
+    }
+
+    if (phoneMatch) {
+      const digits = phoneMatch[1].replace(/\D/g, '').slice(-10);
+      if (digits.length < 10) {
+        return {
+          replyText: 'Please say a full 10-digit phone number, like "Change my phone to 9876543210."',
+          action: { type: 'none' },
+        };
+      }
+      patch.phone = digits;
+      summaryParts.push(`phone to ${digits}`);
+    }
+
+    if (ctx.currentUser.role === 'worker') {
+      if (wageMatch) {
+        const wage = Number(wageMatch[1]);
+        if (wage >= 100 && wage <= 25000) {
+          patch.dailyWage = wage;
+          summaryParts.push(`daily wage to ${formatRupeesSpoken(wage)}`);
+        }
+      }
+      if (expMatch) {
+        const yrs = Number(expMatch[1] || expMatch[2]);
+        if (yrs >= 0 && yrs <= 60) {
+          patch.experienceYears = yrs;
+          summaryParts.push(`experience to ${yrs} years`);
+        }
+      }
+      if (tradeMatch) {
+        const parsedTrade = parseWorkerProfileSpeech(text).profession;
+        if (parsedTrade) {
+          patch.profession = parsedTrade;
+          summaryParts.push(`trade to ${PROFESSION_LABELS[parsedTrade]}`);
+        }
+      }
+      if (skillsMatch) {
+        const parsedSkills = skillsMatch[1]
+          .split(/,|and/i)
+          .map((s) => s.trim().replace(/[.!?]+$/, ''))
+          .filter((s) => s.length >= 2);
+        if (parsedSkills.length > 0) {
+          patch.skills = parsedSkills;
+          summaryParts.push(`skills to ${parsedSkills.join(', ')}`);
+        }
+      }
+      if (bioMatch) {
+        const bioText = bioMatch[1].trim();
+        if (bioText) {
+          patch.bio = bioText;
+          summaryParts.push('bio');
+        }
+      }
+      if (availDirect) {
+        const avail = parseAvailabilityChoice(lower) ?? 'available';
+        patch.availability = avail;
+        summaryParts.push(`availability to ${avail}`);
+      }
+    } else if (wageMatch || expMatch || tradeMatch || skillsMatch || availDirect) {
+      return {
+        replyText:
+          'Daily wage, trade, experience, and availability belong to worker profiles. As a job provider, you can update your name, phone, location, or ask me to post or edit a job.',
+        action: { type: 'none' },
+      };
+    }
+
+    if (summaryParts.length > 0) {
+      if (Object.keys(patch).length === 1 && patch.location) {
+        return {
+          replyText: `Got it. I updated your profile location to ${patch.location}.`,
+          action: { type: 'update_location_direct', location: patch.location },
+        };
+      }
+      return {
+        replyText: `Done. I updated your ${summaryParts.join(' and ')}.`,
+        action: { type: 'update_profile_fields', patch },
+      };
+    }
   }
 
   const changeNameMatch = text.match(/\b(?:change|update)\s+(?:my\s+)?name\s+(?:to|as)\s+(.+)/i);

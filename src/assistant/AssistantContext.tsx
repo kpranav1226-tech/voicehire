@@ -512,6 +512,67 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             break;
           }
 
+          case 'read_profile': {
+            if (!currentUser) {
+              replyWithVoice('You are not signed in yet.');
+              break;
+            }
+            if (currentUser.role === 'worker') {
+              const w = getWorkerById(currentUser.id);
+              if (w) {
+                replyWithVoice(
+                  `You are signed in as worker ${w.name}, a ${w.profession} in ${w.location} with ${w.yearsExperience} years of experience, ${formatSalarySpoken({ budget: w.minimumWage, paymentType: 'per_day' })}, phone ${w.phone}, currently ${w.availability}.`
+                );
+              }
+            } else {
+              const c = getCustomers().find((x) => x.id === currentUser.id);
+              if (c) {
+                replyWithVoice(
+                  `You are signed in as job provider ${c.name} in ${c.location}, phone ${c.phone}.`
+                );
+              }
+            }
+            break;
+          }
+
+          case 'update_profile_fields': {
+            if (currentUser?.role === 'worker') {
+              const w = getWorkerById(currentUser.id);
+              if (w) {
+                saveWorker({
+                  ...w,
+                  ...(act.patch.name ? { name: act.patch.name } : {}),
+                  ...(act.patch.phone ? { phone: act.patch.phone } : {}),
+                  ...(act.patch.location ? { location: act.patch.location } : {}),
+                  ...(act.patch.profession ? { profession: act.patch.profession } : {}),
+                  ...(act.patch.dailyWage !== undefined ? { minimumWage: act.patch.dailyWage } : {}),
+                  ...(act.patch.experienceYears !== undefined ? { yearsExperience: act.patch.experienceYears } : {}),
+                  ...(act.patch.availability ? { availability: act.patch.availability } : {}),
+                  ...(act.patch.skills ? { skills: act.patch.skills } : {}),
+                  ...(act.patch.bio ? { introduction: act.patch.bio } : {}),
+                });
+              }
+            } else if (currentUser?.role === 'customer') {
+              const c = getCustomers().find((x) => x.id === currentUser.id);
+              if (c) {
+                saveCustomer({
+                  ...c,
+                  ...(act.patch.name ? { name: act.patch.name } : {}),
+                  ...(act.patch.phone ? { phone: act.patch.phone } : {}),
+                  ...(act.patch.location ? { location: act.patch.location } : {}),
+                });
+              }
+            }
+            if (act.patch.location) {
+              setUserLocation({ status: 'manual', locality: act.patch.location, source: 'manual' });
+            }
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('voicehire:profile-updated'));
+            }
+            replyWithVoice(plan.replyText);
+            break;
+          }
+
           case 'update_location_direct':
             if (currentUser?.role === 'worker') {
               const w = getWorkerById(currentUser.id);

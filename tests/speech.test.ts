@@ -99,10 +99,17 @@ test('voice naturalness ranking prefers Indian English natural feminine voices o
   const enUs = scoreVoiceNaturalness({ name: 'Voice C', lang: 'en-US', localService: true }, 'en-IN');
   const enGb = scoreVoiceNaturalness({ name: 'Voice D', lang: 'en-GB', localService: true }, 'en-IN');
   const teIn = scoreVoiceNaturalness({ name: 'Voice E', lang: 'te-IN', localService: true }, 'en-IN');
+  const zhCn = scoreVoiceNaturalness({ name: 'Chinese Voice', lang: 'zh-CN', localService: true }, 'te-IN');
+  const bgBg = scoreVoiceNaturalness({ name: 'Bulgarian Voice', lang: 'bg-BG', localService: true }, 'te-IN');
+  const hiInForTelugu = scoreVoiceNaturalness({ name: 'Hindi Voice', lang: 'hi-IN', localService: true }, 'te-IN');
   assert.ok(enIn.score > enAu.score);
   assert.ok(enAu.score > enUs.score);
   assert.ok(enUs.score > enGb.score);
   assert.ok(enGb.score > teIn.score);
+  assert.ok(hiInForTelugu.score > zhCn.score);
+  assert.ok(hiInForTelugu.score > bgBg.score);
+  assert.ok(zhCn.score < -50);
+  assert.ok(bgBg.score < -50);
 });
 
 test('SpeechFormatter converts UI currency, units, markdown, and symbols into natural speech', () => {

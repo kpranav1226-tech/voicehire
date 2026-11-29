@@ -144,3 +144,36 @@ test('assistant intelligence reasons over real workers, wages, and open jobs', (
   const hi = planAssistantResponse('Hello', makeContext());
   assert.ok(hi.replyText.includes('Ramesh Kumar'));
 });
+
+test('assistant intelligence handles worker and job provider profile reading and updates', () => {
+  const readWorker = planAssistantResponse('What is my profile?', makeContext());
+  assert.equal(readWorker.action.type, 'read_profile');
+
+  const multiWorkerEdit = planAssistantResponse(
+    'Change my phone to 9876543210 and daily wage to 1200 and experience to 7 years',
+    makeContext()
+  );
+  assert.equal(multiWorkerEdit.action.type, 'update_profile_fields');
+  if (multiWorkerEdit.action.type === 'update_profile_fields') {
+    assert.equal(multiWorkerEdit.action.patch.phone, '9876543210');
+    assert.equal(multiWorkerEdit.action.patch.dailyWage, 1200);
+    assert.equal(multiWorkerEdit.action.patch.experienceYears, 7);
+  }
+
+  const customerCtx = makeContext({
+    currentUser: { id: 'c1', role: 'customer', name: 'Lakshmi Devi' },
+  });
+  const customerEdit = planAssistantResponse(
+    'Update my phone to 9123456789 and location to Tirupati',
+    customerCtx
+  );
+  assert.equal(customerEdit.action.type, 'update_profile_fields');
+  if (customerEdit.action.type === 'update_profile_fields') {
+    assert.equal(customerEdit.action.patch.phone, '9123456789');
+    assert.equal(customerEdit.action.patch.location, 'Tirupati');
+  }
+
+  const customerWageGuard = planAssistantResponse('Set my daily wage to 1000', customerCtx);
+  assert.equal(customerWageGuard.action.type, 'none');
+  assert.ok(customerWageGuard.replyText.includes('job provider'));
+});

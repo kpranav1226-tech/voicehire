@@ -73,6 +73,17 @@ const LOWER_PRIORITY_TOKENS = [
   'prabhat', 'rishi', 'madhur', 'hemant', 'valluvar',
 ];
 
+const INDIAN_LANGUAGE_PREFIXES = [
+  'hi', 'te', 'ta', 'kn', 'ml', 'mr', 'bn', 'gu', 'pa', 'or', 'as', 'ur',
+];
+
+function isIndianLocale(voiceLang: string): boolean {
+  const lower = voiceLang.toLowerCase();
+  if (lower === 'en-in') return true;
+  const base = lower.split('-')[0];
+  return INDIAN_LANGUAGE_PREFIXES.includes(base);
+}
+
 /**
  * 5-tier scoring system for selecting the clearest natural voice
  * matching the target language without relying blindly on "female" in name.
@@ -94,11 +105,14 @@ export function scoreVoiceNaturalness(
   const isLowerPriority = LOWER_PRIORITY_TOKENS.some((tok) => nameLower.includes(tok));
 
   if (!isExactLocale && !isSameLanguage) {
-    let fallbackScore = -25;
-    let fallbackReason = `fallback voice (${voice.lang || 'default'})`;
+    let fallbackScore = -100;
+    let fallbackReason = `non-Indian fallback (${voice.lang || 'default'})`;
     if (voiceLang === 'en-in') {
-      fallbackScore = -10;
+      fallbackScore = -8;
       fallbackReason = 'Indian English fallback';
+    } else if (isIndianLocale(voiceLang)) {
+      fallbackScore = -11;
+      fallbackReason = `Indian language fallback (${voice.lang})`;
     } else if (voiceLang.startsWith('en-') || voiceLang === 'en') {
       fallbackScore = voiceLang === 'en-us' ? -14 : voiceLang === 'en-gb' ? -16 : -13;
       fallbackReason = `English fallback (${voice.lang})`;
@@ -285,7 +299,12 @@ class BrowserSpeechEngineImpl implements SpeechEngine {
       .sort((a, b) => b.score - a.score);
 
     const languageMatches = scored.filter((item) => item.matchType !== 'fallback');
-    return languageMatches.length > 0 ? languageMatches : scored;
+    if (languageMatches.length > 0) return languageMatches;
+
+    // Exclude unrelated non-Indian/non-English voices (e.g. Chinese, Bulgarian)
+    // whenever any Indian-language or English fallback voice exists.
+    const indianOrEnglishFallbacks = scored.filter((item) => item.score > -50);
+    return indianOrEnglishFallbacks.length > 0 ? indianOrEnglishFallbacks : scored;
   }
 
   selectBestVoice(lang: Language, preferredVoiceURI?: string): SpeechSynthesisVoice | null {
