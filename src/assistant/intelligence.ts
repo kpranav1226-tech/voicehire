@@ -575,7 +575,7 @@ export function planAssistantResponse(
       replyText: '',
       action: {
         type: 'search_workers',
-        profession: parsedW.profession || ext.profession || '',
+        profession: parsedW.profession || (skill ? '' : ext.profession) || '',
         skill,
         location: wantsLocal ? undefined : (locParsed.city ?? locParsed.state ?? parsedW.location),
         city: locParsed.city,
