@@ -351,3 +351,50 @@ test('assistant workflows and templates reply strictly in user selected language
   assert.ok(/[\u0900-\u097F]/.test(hiMsg), 'Hindi template must reply in Hindi');
   assert.equal(/[A-Za-z]{3,}/.test(hiMsg), false, 'Hindi template must not leak English words');
 });
+
+test('assistant answers any website question across all 5 Q&A upgrades and 13 languages', () => {
+  // 1. Multilingual FAQ answers
+  const teFaq = planAssistantResponse('వాయిస్‌హైర్ అంటే ఏమిటి?', makeContext({ currentLanguage: 'telugu' }));
+  assert.ok(/[\u0C00-\u0C7F]/.test(teFaq.replyText));
+
+  // 2. Native-script NLU (Telugu wage question, Hindi count question)
+  const teWage = planAssistantResponse('ఎలక్ట్రీషియన్ కూలీ ఎంత?', makeContext({ currentLanguage: 'telugu' }));
+  assert.ok(/[\u0C00-\u0C7F]/.test(teWage.replyText));
+  assert.ok(teWage.replyText.includes('రూపాయలు'));
+
+  const hiCount = planAssistantResponse('कितने पेंटर उपलब्ध हैं?', makeContext({ currentLanguage: 'hindi' }));
+  assert.ok(/[\u0900-\u097F]/.test(hiCount.replyText));
+
+  // 3. Superlatives, language filter, skill filter, and match explanation
+  const bestElec = planAssistantResponse('Who is the highest rated electrician?', makeContext());
+  assert.ok(bestElec.replyText.includes('Highest rated'));
+
+  const cheapestPlumber = planAssistantResponse('Which plumber is cheapest?', makeContext());
+  assert.ok(cheapestPlumber.replyText.includes('Most affordable'));
+
+  const highestPayJob = planAssistantResponse('Which job has the highest budget?', makeContext());
+  assert.ok(highestPayJob.replyText.includes('Highest paying'));
+
+  const teluguSpeakers = planAssistantResponse('Which workers speak Telugu?', makeContext());
+  assert.ok(teluguSpeakers.replyText.includes('speak'));
+
+  const skillSearch = planAssistantResponse('Who can do house wiring?', makeContext());
+  assert.ok(skillSearch.replyText.includes('House Wiring'));
+
+  const whyMatch = planAssistantResponse('Why was this worker matched?', makeContext());
+  assert.ok(whyMatch.replyText.includes('% match'));
+
+  // 4. Booking & applicant Q&A
+  const whoApplied = planAssistantResponse('Who applied for my job?', makeContext());
+  assert.ok(whoApplied.replyText.includes('applications/bookings'));
+
+  const bookingStatus = planAssistantResponse('What is the booking status and agreed price?', makeContext());
+  assert.ok(bookingStatus.replyText.includes('Booking'));
+
+  // 5. Page-aware context help
+  const hireHelp = planAssistantResponse('What can I do on this page?', makeContext({ route: '/hire' }));
+  assert.ok(hireHelp.replyText.includes('Hire Workers'));
+
+  const teBookingsHelp = planAssistantResponse('ఈ పేజీలో ఏం చేయాలి?', makeContext({ route: '/bookings', currentLanguage: 'telugu' }));
+  assert.ok(/[\u0C00-\u0C7F]/.test(teBookingsHelp.replyText));
+});

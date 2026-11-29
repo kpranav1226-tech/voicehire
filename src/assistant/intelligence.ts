@@ -5,8 +5,8 @@
 // ============================================================
 
 import type { Availability, Booking, Job, Language, Profession, Worker } from '../types/index.ts';
-import { PROFESSION_LABELS } from '../types/index.ts';
-import { WEBSITE_KNOWLEDGE_BASE } from './capabilities.ts';
+import { LANGUAGE_LABELS, PROFESSION_LABELS } from '../types/index.ts';
+import { getLocalizedFaqAnswer, getPageHelpAnswer, WEBSITE_KNOWLEDGE_BASE } from './capabilities.ts';
 import { parseLanguageCommand } from '../engine/languageCommands.ts';
 import { parseCustomerJobSpeech, parseWorkerJobSearchSpeech, parseWorkerProfileSpeech, parseSpokenNumber } from '../engine/speechParser.ts';
 import { parseAvailabilityChoice, parseConfirmIntent, parseNameAnswer } from '../engine/onboarding.ts';
@@ -16,7 +16,10 @@ import type { ActiveWorkflow } from './workflows.ts';
 import { normalizeUtterance } from './textNormalizer.ts';
 import { resolveExtendedProfession } from './intentEngine.ts';
 import { formatAssistantTemplate, formatRupeesForLang, getAssistantPhrase } from './i18nReplies.ts';
-import { localizeAvailability, localizeLocation, localizeProfession, transliterateText } from '../engine/contentLocalizer.ts';
+import { localizeBookingStatus, localizeAvailability, localizeJob, localizeLocation, localizeProfession, localizeSkill, localizeWorker, transliterateText } from '../engine/contentLocalizer.ts';
+import { analyzeMultilingualQuery } from './multilingualNlu.ts';
+import { formatQaTemplate } from './qaTemplates.ts';
+import { matchWorkersToJob } from '../engine/matching.ts';
 
 export type PendingProposal =
   | { type: 'navigate'; path: string; label: string };
@@ -152,6 +155,7 @@ export function planAssistantResponse(
 
   // 1a. Language switching preserves active workflow
   if (
+    !/\b(?:workers?|who|anyone)\s+speaks?\b/i.test(text) &&
     /\b(change|switch|speak|use)\b.*?\b(language|telugu|hindi|tamil|kannada|malayalam|bengali|marathi|gujarati|punjabi|odia|assamese|urdu|english)\b|మాట్లాడండి|बोलो|பேசுங்கள்|ಮಾತನಾಡಿ|बोला|બોલો|ਬੋਲੋ|اردو/i.test(
       text
     )
@@ -203,6 +207,7 @@ export function planAssistantResponse(
 
   // 3. Language switching anywhere
   if (
+    !/\b(?:workers?|who|anyone)\s+speaks?\b/i.test(text) &&
     /\b(change|switch|speak|use)\b.*?\b(language|telugu|hindi|tamil|kannada|malayalam|bengali|marathi|gujarati|punjabi|odia|assamese|urdu|english)\b|మాట్లాడండి|बोलो|பேசுங்கள்|ಮಾತನಾಡಿ|बोला|બોલો|ਬੋਲੋ|اردو/i.test(
       text
     )
@@ -222,16 +227,11 @@ export function planAssistantResponse(
     }
   }
 
-  // 4. Website knowledge & FAQ questions
+  // 4. Website knowledge & FAQ questions (localized in all 13 languages)
   for (const entry of WEBSITE_KNOWLEDGE_BASE) {
     if (entry.patterns.some((rx) => rx.test(lower))) {
       return {
-        replyText:
-          lang === 'english'
-            ? entry.answer
-            : entry.suggestedRoute
-              ? formatAssistantTemplate(lang, 'openingPage', { page: transliterateText(entry.suggestedActionLabel ?? entry.suggestedRoute, lang) })
-              : getAssistantPhrase(lang, 'welcome'),
+        replyText: getLocalizedFaqAnswer(entry, lang),
         action: { type: 'none' },
         nextProposal:
           entry.suggestedRoute && entry.suggestedActionLabel
@@ -663,7 +663,234 @@ export function planAssistantResponse(
     return { replyText: getAssistantPhrase(lang, 'openingFindWork'), action: { type: 'navigate', path: '/find-work' } };
   }
 
-  // 11. Conversational greetings, worker/wage Q&A, and data-grounded reasoning
+  // 11. Multilingual NLU & Data-Grounded Q&A (All 13 Languages)
+  const nlu = analyzeMultilingualQuery(text);
+  const allWorkers = ctx.availableWorkers ?? [];
+  const activeProf = nlu.profession ?? parseWorkerJobSearchSpeech(text).profession;
+
+  // 11a. Page-aware context help ("What can I do on this page?", "Explain this page")
+  if (nlu.concepts.has('EXPLAIN_PAGE') || (nlu.concepts.has('HELP') && !activeProf && !nlu.concepts.has('WORKERS') && !nlu.concepts.has('JOBS'))) {
+    return {
+      replyText: getPageHelpAnswer(ctx.route, lang),
+      action: { type: 'none' },
+    };
+  }
+
+  // 11b. Switch account / demo reset FAQ
+  if (nlu.concepts.has('SWITCH_ACCOUNT')) {
+    const entry = WEBSITE_KNOWLEDGE_BASE.find((e) => e.id === 'switch_account_demo');
+    if (entry) {
+      return {
+        replyText: getLocalizedFaqAnswer(entry, lang),
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/profile', label: 'Profile' },
+      };
+    }
+  }
+
+  // 11c. Match explanation Q&A ("Why was this worker/job matched?")
+  if (nlu.concepts.has('WHY_MATCHED')) {
+    const targetJob = ctx.activeJobs[ctx.focusedJobIndex] ?? ctx.activeJobs[0];
+    if (targetJob && allWorkers.length > 0) {
+      const matches = matchWorkersToJob(targetJob, allWorkers);
+      const topMatch = matches[0];
+      const matchedWorker = topMatch ? allWorkers.find((w) => w.id === topMatch.workerId) : undefined;
+      if (topMatch && matchedWorker) {
+        const localizedW = localizeWorker(matchedWorker, lang);
+        const factorSummary = topMatch.reasons
+          .slice(0, 3)
+          .map((r) => `${r.label} ${r.score}%`)
+          .join(', ');
+        return {
+          replyText: formatQaTemplate(lang, 'matchReasonResult', {
+            name: localizedW.name,
+            score: topMatch.score,
+            factors: factorSummary,
+          }),
+          action: { type: 'none' },
+        };
+      }
+    }
+    const matchingFaq = WEBSITE_KNOWLEDGE_BASE.find((e) => e.id === 'how_matching');
+    if (matchingFaq) {
+      return { replyText: getLocalizedFaqAnswer(matchingFaq, lang), action: { type: 'none' } };
+    }
+  }
+
+  // 11d. Booking & Application detailed Q&A ("Who applied?", "Agreed price / next step?")
+  if (nlu.concepts.has('WHO_APPLIED')) {
+    if (ctx.userBookings.length === 0) {
+      return { replyText: getAssistantPhrase(lang, 'noBookings'), action: { type: 'none' } };
+    }
+    const names = ctx.userBookings
+      .slice(0, 3)
+      .map((b) => {
+        const w = allWorkers.find((x) => x.id === b.workerId);
+        return w ? transliterateText(w.name, lang) : b.workerId;
+      })
+      .join(', ');
+    return {
+      replyText: formatQaTemplate(lang, 'applicantsCountResult', {
+        count: ctx.userBookings.length,
+        names,
+      }),
+      action: { type: 'none' },
+      nextProposal: { type: 'navigate', path: '/bookings', label: 'Bookings' },
+    };
+  }
+
+  if (nlu.concepts.has('BOOKING_DETAILS')) {
+    if (ctx.userBookings.length === 0) {
+      const bookingFaq = WEBSITE_KNOWLEDGE_BASE.find((e) => e.id === 'how_booking');
+      return {
+        replyText: bookingFaq ? getLocalizedFaqAnswer(bookingFaq, lang) : getAssistantPhrase(lang, 'noBookings'),
+        action: { type: 'none' },
+      };
+    }
+    const latest = ctx.userBookings[0];
+    const job = ctx.activeJobs.find((j) => j.id === latest.jobId);
+    const title = job ? localizeJob(job, lang).title : latest.jobId;
+    const price = latest.agreedPrice ?? job?.budget ?? 0;
+    return {
+      replyText: formatQaTemplate(lang, 'bookingDetailResult', {
+        id: latest.id,
+        title,
+        status: localizeBookingStatus(latest.status, lang),
+        price: formatRupeesForLang(price, lang),
+      }),
+      action: { type: 'none' },
+      nextProposal: { type: 'navigate', path: '/bookings', label: 'Bookings' },
+    };
+  }
+
+  // 11e. Language-filtered worker search ("Which workers speak Telugu?")
+  if (nlu.spokenLanguageFilter) {
+    const targetLang = nlu.spokenLanguageFilter;
+    const matching = allWorkers.filter(
+      (w) => w.languages.includes(targetLang) && (!activeProf || w.profession === activeProf)
+    );
+    if (matching.length > 0) {
+      const names = matching.slice(0, 3).map((w) => transliterateText(w.name, lang)).join(', ');
+      return {
+        replyText: formatQaTemplate(lang, 'workersByLangResult', {
+          langName: LANGUAGE_LABELS[targetLang],
+          count: matching.length,
+          names,
+        }),
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+      };
+    }
+    return { replyText: getAssistantPhrase(lang, 'noWorkersFound'), action: { type: 'none' } };
+  }
+
+  // 11f. Skill-specific Q&A ("Who can do wall putty?")
+  if (nlu.skillQuery) {
+    const skillLower = nlu.skillQuery.toLowerCase();
+    const matching = allWorkers.filter((w) =>
+      w.skills.some((s) => s.toLowerCase().includes(skillLower) || skillLower.includes(s.toLowerCase()))
+    );
+    if (matching.length > 0) {
+      const names = matching.slice(0, 3).map((w) => transliterateText(w.name, lang)).join(', ');
+      return {
+        replyText: formatQaTemplate(lang, 'workersBySkillResult', {
+          skill: localizeSkill(nlu.skillQuery, lang),
+          count: matching.length,
+          names,
+        }),
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+      };
+    }
+  }
+
+  // 11g. Superlatives & counting ("Highest rated electrician?", "Cheapest plumber?", "Highest paying job?", "How many painters?")
+  if (nlu.concepts.has('HIGHEST_RATED') && allWorkers.length > 0) {
+    const pool = activeProf ? allWorkers.filter((w) => w.profession === activeProf) : allWorkers;
+    const sorted = [...pool].sort((a, b) => b.rating - a.rating || b.yearsExperience - a.yearsExperience);
+    if (sorted[0]) {
+      const w = localizeWorker(sorted[0], lang);
+      return {
+        replyText: formatQaTemplate(lang, 'bestWorkerResult', {
+          trade: localizeProfession(w.profession, lang),
+          name: w.name,
+          location: w.location,
+          rating: w.rating.toFixed(1),
+          wage: formatRupeesForLang(w.minimumWage, lang),
+        }),
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+      };
+    }
+  }
+
+  if (nlu.concepts.has('CHEAPEST') && allWorkers.length > 0) {
+    const pool = activeProf ? allWorkers.filter((w) => w.profession === activeProf) : allWorkers;
+    const sorted = [...pool].sort((a, b) => a.minimumWage - b.minimumWage);
+    if (sorted[0]) {
+      const w = localizeWorker(sorted[0], lang);
+      return {
+        replyText: formatQaTemplate(lang, 'cheapestWorkerResult', {
+          trade: localizeProfession(w.profession, lang),
+          name: w.name,
+          location: w.location,
+          wage: formatRupeesForLang(w.minimumWage, lang),
+        }),
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+      };
+    }
+  }
+
+  if (nlu.concepts.has('HIGHEST_PAY') && ctx.activeJobs.length > 0) {
+    const pool = activeProf ? ctx.activeJobs.filter((j) => j.category === activeProf) : ctx.activeJobs;
+    const sorted = [...pool].sort((a, b) => b.budget - a.budget);
+    if (sorted[0]) {
+      const j = localizeJob(sorted[0], lang);
+      return {
+        replyText: formatQaTemplate(lang, 'highestPayJobResult', {
+          title: j.title,
+          location: j.location,
+          budget: formatRupeesForLang(j.budget, lang),
+        }),
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
+      };
+    }
+  }
+
+  if (nlu.concepts.has('HOW_MANY')) {
+    if (nlu.concepts.has('JOBS') && !nlu.concepts.has('WORKERS')) {
+      const pool = activeProf ? ctx.activeJobs.filter((j) => j.category === activeProf) : ctx.activeJobs;
+      if (pool.length === 0) {
+        return { replyText: getAssistantPhrase(lang, 'noJobsFound'), action: { type: 'none' } };
+      }
+      const summary = pool.slice(0, 2).map((j) => localizeJob(j, lang).title).join(', ');
+      return {
+        replyText: formatAssistantTemplate(lang, 'jobsFound', { count: pool.length, summary }),
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
+      };
+    }
+    const pool = allWorkers.filter(
+      (w) => (!activeProf || w.profession === activeProf) && (!nlu.concepts.has('AVAILABLE') || w.availability === 'available')
+    );
+    if (pool.length === 0) {
+      return { replyText: getAssistantPhrase(lang, 'noWorkersFound'), action: { type: 'none' } };
+    }
+    const names = pool.slice(0, 3).map((w) => transliterateText(w.name, lang)).join(', ');
+    return {
+      replyText: formatQaTemplate(lang, 'workerCountResult', {
+        count: pool.length,
+        trade: activeProf ? localizeProfession(activeProf, lang) : '',
+        names,
+      }),
+      action: { type: 'none' },
+      nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+    };
+  }
+
+  // 11h. Conversational greetings, worker/wage Q&A, and data-grounded reasoning
   if (/^(?:hi|hello|hey|namaste|good\s*(?:morning|afternoon|evening)|who are you)\b/i.test(lower)) {
     if (lang === 'english' && ctx.currentUser) {
       return {
@@ -689,16 +916,10 @@ export function planAssistantResponse(
     };
   }
 
-  // Questions about wages/earnings for a trade from real directory/jobs
-  if (/\b(how much|earn|rate|wage|pay|cost)\b/i.test(lower)) {
-    const parsed = parseWorkerJobSearchSpeech(text);
-    const workers = ctx.availableWorkers ?? [];
-    const matchedWorkers = parsed.profession
-      ? workers.filter((w) => w.profession === parsed.profession)
-      : workers;
-    const matchedJobs = parsed.profession
-      ? ctx.activeJobs.filter((j) => j.category === parsed.profession)
-      : ctx.activeJobs;
+  // Questions about wages/earnings in ANY of the 13 languages
+  if (nlu.concepts.has('HOW_MUCH') || /\b(how much|earn|rate|wage|pay|cost)\b/i.test(lower)) {
+    const matchedWorkers = activeProf ? allWorkers.filter((w) => w.profession === activeProf) : allWorkers;
+    const matchedJobs = activeProf ? ctx.activeJobs.filter((j) => j.category === activeProf) : ctx.activeJobs;
 
     if (matchedWorkers.length > 0 || matchedJobs.length > 0) {
       if (lang !== 'english') {
@@ -706,12 +927,15 @@ export function planAssistantResponse(
           ? Math.round(matchedWorkers.reduce((s, w) => s + w.minimumWage, 0) / matchedWorkers.length)
           : matchedJobs[0]?.budget ?? 800;
         return {
-          replyText: formatAssistantTemplate(lang, 'jobSalary', { pay: formatRupeesForLang(avgDaily, lang) }),
+          replyText: formatQaTemplate(lang, 'wageSummaryResult', {
+            trade: activeProf ? localizeProfession(activeProf, lang) : localizeProfession('household_helper', lang),
+            avgWage: formatRupeesForLang(avgDaily, lang),
+          }),
           action: { type: 'none' },
           nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
         };
       }
-      const tradeLabel = parsed.profession ? PROFESSION_LABELS[parsed.profession].toLowerCase() : 'local';
+      const tradeLabel = activeProf ? PROFESSION_LABELS[activeProf].toLowerCase() : 'local';
       const parts: string[] = [];
       if (matchedWorkers.length > 0) {
         const avgDaily = Math.round(
@@ -730,11 +954,13 @@ export function planAssistantResponse(
     }
   }
 
-  // Questions about available workers ("Who is available?", "Any electricians available?")
-  if (/\b(who is available|any .* available|available workers|find an? (?:electrician|plumber|painter|carpenter|decorator|helper))\b/i.test(lower)) {
-    const parsed = parseWorkerJobSearchSpeech(text);
-    const workers = (ctx.availableWorkers ?? []).filter(
-      (w) => w.availability === 'available' && (!parsed.profession || w.profession === parsed.profession)
+  // Questions about available workers in ANY of the 13 languages
+  if (
+    (nlu.concepts.has('WORKERS') && (nlu.concepts.has('AVAILABLE') || activeProf)) ||
+    /\b(who is available|any .* available|available workers|find an? (?:electrician|plumber|painter|carpenter|decorator|helper))\b/i.test(lower)
+  ) {
+    const workers = allWorkers.filter(
+      (w) => w.availability === 'available' && (!activeProf || w.profession === activeProf)
     );
     if (workers.length > 0) {
       const top = workers
@@ -749,11 +975,11 @@ export function planAssistantResponse(
     }
   }
 
-  // General job availability questions ("Are there any jobs in Chittoor?", "What jobs are available?")
-  if (/\b(what jobs|any jobs|available jobs|jobs in)\b/i.test(lower)) {
+  // General job availability questions in ANY of the 13 languages
+  if (nlu.concepts.has('JOBS') || /\b(what jobs|any jobs|available jobs|jobs in)\b/i.test(lower)) {
     const parsed = parseWorkerJobSearchSpeech(text);
     let jobs = ctx.activeJobs;
-    if (parsed.profession) jobs = jobs.filter((j) => j.category === parsed.profession);
+    if (activeProf) jobs = jobs.filter((j) => j.category === activeProf);
     if (parsed.location) {
       const l = parsed.location.toLowerCase();
       jobs = jobs.filter((j) => j.location.toLowerCase().includes(l) || l.includes(j.location.toLowerCase()));

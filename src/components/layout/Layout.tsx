@@ -10,7 +10,6 @@ import {
   Users,
   Calendar,
   User,
-  MapPin,
   Plus,
   WifiOff,
 } from 'lucide-react';
@@ -41,18 +40,14 @@ export function Header() {
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-surface-300">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        <div className="flex items-center justify-between h-16 gap-3">
+        <div className="flex items-center justify-between min-h-[96px] sm:min-h-[124px] py-2 gap-3">
           {/* Brand */}
-          <Link to="/" className="flex items-center gap-2.5 shrink-0">
+          <Link to="/" className="flex items-center shrink-0">
             <img
               src="/voicehire-logo.jpg"
               alt="VoiceHire — Speak · Hire · Get Work Done"
-              className="h-9 sm:h-10 w-auto object-contain rounded-md"
+              className="h-20 sm:h-24 md:h-[116px] w-auto object-contain rounded-xl"
             />
-            <span className="hidden xl:inline-flex items-center gap-1 text-[11px] text-ink-500 border-l border-surface-300 pl-2.5">
-              <MapPin size={10} aria-hidden="true" />
-              {t('nav.area')}
-            </span>
           </Link>
 
           {/* Desktop Navigation */}
@@ -152,7 +147,7 @@ export function Footer() {
             <img
               src="/voicehire-logo.jpg"
               alt="VoiceHire — Speak · Hire · Get Work Done"
-              className="h-10 w-auto object-contain rounded-md mb-2"
+              className="h-28 sm:h-32 w-auto object-contain rounded-xl mb-3"
             />
             <p className="text-ink-500 mt-1 leading-relaxed">
               {t('home.heroSubtitle')}
