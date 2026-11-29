@@ -18,6 +18,7 @@ import {
   getBookingsForCustomer,
   getCurrentUser,
   setCurrentUser,
+  getWorkers,
   getWorkerById,
   saveWorker,
   getCustomers,
@@ -64,6 +65,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [autoListen, setAutoListen] = useState(true);
   const [messages, setMessages] = useState<AssistantMessage[]>([
     {
       id: 'welcome',
@@ -84,7 +86,13 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
   const lastSpokenRef = useRef<string>(messages[0].text);
   const formBridgeRef = useRef<FormBridgeHandler | null>(null);
-  const submitHandlerRef = useRef<(text: string) => Promise<void>>(async () => {});
+  const submitHandlerRef = useRef<(text: string, fromVoice?: boolean) => Promise<void>>(async () => {});
+  const autoListenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasGreetedRef = useRef(false);
+  const isOpenRef = useRef(false);
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
 
   const {
     isSupported: speechSupported,
@@ -100,7 +108,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   } = useVoice({
     mode: 'tap_to_talk',
     onFinalUtterance: (spokenText) => {
-      void submitHandlerRef.current(spokenText);
+      void submitHandlerRef.current(spokenText, true);
     },
   });
 
@@ -113,24 +121,60 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const speakReply = useCallback(
-    (text: string, targetLang = language) => {
+    (text: string, targetLang = language, followUpListen = false) => {
       if (!text.trim()) return;
       lastSpokenRef.current = text;
       appendMessage('assistant', text);
       if (!ttsEnabled) return;
 
+      if (autoListenTimerRef.current) {
+        clearTimeout(autoListenTimerRef.current);
+        autoListenTimerRef.current = null;
+      }
+
       setIsSpeaking(true);
       const started = speakInLanguage(text, targetLang, {
-        onEnd: () => setIsSpeaking(false),
+        onEnd: () => {
+          setIsSpeaking(false);
+          if (
+            followUpListen &&
+            autoListen &&
+            isOpenRef.current &&
+            speechSupported &&
+            !speechServiceUnavailable &&
+            !permissionDenied
+          ) {
+            autoListenTimerRef.current = setTimeout(() => {
+              if (isOpenRef.current) {
+                resetTranscript();
+                startListening(targetLang);
+              }
+            }, 250);
+          }
+        },
       });
       if (!started) {
         setIsSpeaking(false);
       }
     },
-    [appendMessage, language, ttsEnabled]
+    [
+      appendMessage,
+      autoListen,
+      language,
+      permissionDenied,
+      resetTranscript,
+      speechServiceUnavailable,
+      speechSupported,
+      startListening,
+      ttsEnabled,
+    ]
   );
 
   const stopSpeakingNow = useCallback(() => {
+    if (autoListenTimerRef.current) {
+      clearTimeout(autoListenTimerRef.current);
+      autoListenTimerRef.current = null;
+    }
     stopSpeaking();
     setIsSpeaking(false);
   }, []);
@@ -223,9 +267,14 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   }, [speakReply]);
 
   const submitUtterance = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, fromVoice = false) => {
       const text = rawText.trim();
       if (!text) return;
+
+      const replyWithVoice = (reply: string, targetLang = language) => {
+        const isClosing = /^(?:thanks|thank you|bye|goodbye|that's all|cancel|stop)\b/i.test(text);
+        speakReply(reply, targetLang, fromVoice && !isClosing);
+      };
 
       appendMessage('user', text);
       setIsProcessing(true);
@@ -244,6 +293,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           currentUser,
           hasActiveFormBridge: formBridgeRef.current !== null,
           activeJobs,
+          availableWorkers: getWorkers(),
           focusedJobIndex,
           userBookings,
           searchContext,
@@ -472,7 +522,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
           default:
             if (plan.replyText) {
-              speakReply(plan.replyText);
+              replyWithVoice(plan.replyText);
             }
             break;
         }
@@ -549,8 +599,30 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     <AssistantContext.Provider
       value={{
         isOpen,
-        openAssistant: () => setIsOpen(true),
+        openAssistant: () => {
+          setIsOpen(true);
+          if (!hasGreetedRef.current) {
+            hasGreetedRef.current = true;
+            if (ttsEnabled) {
+              setIsSpeaking(true);
+              const started = speakInLanguage(messages[0].text, language, {
+                onEnd: () => {
+                  setIsSpeaking(false);
+                  if (autoListen && isOpenRef.current && speechSupported && !speechServiceUnavailable && !permissionDenied) {
+                    resetTranscript();
+                    startListening(language);
+                  }
+                },
+              });
+              if (!started) setIsSpeaking(false);
+            }
+          }
+        },
         closeAssistant: () => {
+          if (autoListenTimerRef.current) {
+            clearTimeout(autoListenTimerRef.current);
+            autoListenTimerRef.current = null;
+          }
           if (voiceStatus === 'listening') stopListening();
           stopSpeakingNow();
           setIsOpen(false);
@@ -563,6 +635,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         speechSupported,
         speechServiceUnavailable,
         permissionDenied,
+        autoListen,
+        setAutoListen,
         pendingConfirmation,
         pendingProposal,
         activeJobs,

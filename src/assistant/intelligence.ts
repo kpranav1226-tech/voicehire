@@ -4,12 +4,13 @@
 // API keys), while allowing an external AI provider later.
 // ============================================================
 
-import type { Availability, Booking, Job, Language, Profession } from '../types/index.ts';
+import type { Availability, Booking, Job, Language, Profession, Worker } from '../types/index.ts';
 import { BOOKING_STATUS_LABELS, PROFESSION_LABELS } from '../types/index.ts';
 import { WEBSITE_KNOWLEDGE_BASE } from './capabilities.ts';
 import { parseLanguageCommand } from '../engine/languageCommands.ts';
 import { parseCustomerJobSpeech, parseWorkerJobSearchSpeech, parseWorkerProfileSpeech, parseSpokenNumber } from '../engine/speechParser.ts';
 import { parseAvailabilityChoice, parseConfirmIntent, parseNameAnswer } from '../engine/onboarding.ts';
+import { formatRupeesSpoken } from '../engine/conversationalFormatter.ts';
 import type { CurrentUser } from '../store/index.ts';
 
 export type PendingProposal =
@@ -35,6 +36,7 @@ export interface AssistantDecisionContext {
   currentUser: CurrentUser | null;
   hasActiveFormBridge: boolean;
   activeJobs: Job[];
+  availableWorkers?: Worker[];
   focusedJobIndex: number;
   userBookings: Booking[];
   searchContext: AssistantSearchContext;
@@ -253,7 +255,11 @@ export function planAssistantResponse(
   if (/\b(tell me (?:more )?about this job|job details|more details)\b/i.test(lower) && ctx.activeJobs.length > 0) {
     return { replyText: '', action: { type: 'read_job_details', index: ctx.focusedJobIndex } };
   }
-  if (/\b(tell me the salary|what is the salary|payment|wage|how much)\b/i.test(lower) && ctx.activeJobs.length > 0) {
+  if (
+    /\b(tell me the salary|what is the salary|payment|wage|how much)\b/i.test(lower) &&
+    !/\b(do|earn|average|usually)\b/i.test(lower) &&
+    ctx.activeJobs.length > 0
+  ) {
     return { replyText: '', action: { type: 'read_job_salary', index: ctx.focusedJobIndex } };
   }
   if (/\b(apply for this job|apply now|accept this job|apply)\b/i.test(lower) && ctx.activeJobs.length > 0) {
@@ -369,10 +375,107 @@ export function planAssistantResponse(
     return { replyText: 'Opening Find Work.', action: { type: 'navigate', path: '/find-work' } };
   }
 
-  // 11. Fallback
+  // 11. Conversational greetings, worker/wage Q&A, and data-grounded reasoning
+  if (/^(?:hi|hello|hey|namaste|good\s*(?:morning|afternoon|evening)|who are you)\b/i.test(lower)) {
+    const userNote = ctx.currentUser ? ` ${ctx.currentUser.name}` : '';
+    return {
+      replyText: `Hi${userNote}! I am your VoiceHire assistant. You can ask me about open jobs, available workers, wages, or tell me where you want to go.`,
+      action: { type: 'none' },
+    };
+  }
+  if (/^(?:thanks|thank you|bye|goodbye|that's all)\b/i.test(lower)) {
+    return {
+      replyText: "You're welcome! Tap the microphone anytime you need help.",
+      action: { type: 'none' },
+    };
+  }
+  if (/\b(i'm new|new here|where do i start|what should i do)\b/i.test(lower)) {
+    return {
+      replyText: ctx.currentUser
+        ? `You're signed in as ${ctx.currentUser.name}. You can say "Show me jobs", "Post a job", or "Open my bookings".`
+        : 'Welcome! Start by choosing your role in Profile, or tell me whether you are looking for work or hiring a worker.',
+      action: { type: 'none' },
+    };
+  }
+
+  // Questions about wages/earnings for a trade from real directory/jobs
+  if (/\b(how much|earn|rate|wage|pay|cost)\b/i.test(lower)) {
+    const parsed = parseWorkerJobSearchSpeech(text);
+    const workers = ctx.availableWorkers ?? [];
+    const matchedWorkers = parsed.profession
+      ? workers.filter((w) => w.profession === parsed.profession)
+      : workers;
+    const matchedJobs = parsed.profession
+      ? ctx.activeJobs.filter((j) => j.category === parsed.profession)
+      : ctx.activeJobs;
+
+    if (matchedWorkers.length > 0 || matchedJobs.length > 0) {
+      const tradeLabel = parsed.profession ? PROFESSION_LABELS[parsed.profession].toLowerCase() : 'local';
+      const parts: string[] = [];
+      if (matchedWorkers.length > 0) {
+        const avgDaily = Math.round(
+          matchedWorkers.reduce((s, w) => s + w.minimumWage, 0) / matchedWorkers.length
+        );
+        parts.push(`${tradeLabel} workers charge around ${formatRupeesSpoken(avgDaily)} per day`);
+      }
+      if (matchedJobs.length > 0) {
+        parts.push(`open ${tradeLabel} jobs currently offer around ${formatRupeesSpoken(matchedJobs[0].budget)}`);
+      }
+      return {
+        replyText: `Based on our current listings, ${parts.join(', and ')}. Want me to open Find Work or Hire Workers?`,
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
+      };
+    }
+  }
+
+  // Questions about available workers ("Who is available?", "Any electricians available?")
+  if (/\b(who is available|any .* available|available workers|find an? (?:electrician|plumber|painter|carpenter|decorator|helper))\b/i.test(lower)) {
+    const parsed = parseWorkerJobSearchSpeech(text);
+    const workers = (ctx.availableWorkers ?? []).filter(
+      (w) => w.availability === 'available' && (!parsed.profession || w.profession === parsed.profession)
+    );
+    if (workers.length > 0) {
+      const top = workers
+        .slice(0, 2)
+        .map((w) => `${w.name} in ${w.location} at ${formatRupeesSpoken(w.minimumWage)} per day`)
+        .join(', and ');
+      return {
+        replyText: `I found ${workers.length} available worker${workers.length > 1 ? 's' : ''}, including ${top}. Want me to open Hire Workers?`,
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/hire', label: 'Hire Workers' },
+      };
+    }
+  }
+
+  // General job availability questions ("Are there any jobs in Chittoor?", "What jobs are available?")
+  if (/\b(what jobs|any jobs|available jobs|jobs in)\b/i.test(lower)) {
+    const parsed = parseWorkerJobSearchSpeech(text);
+    let jobs = ctx.activeJobs;
+    if (parsed.profession) jobs = jobs.filter((j) => j.category === parsed.profession);
+    if (parsed.location) {
+      const l = parsed.location.toLowerCase();
+      jobs = jobs.filter((j) => j.location.toLowerCase().includes(l) || l.includes(j.location.toLowerCase()));
+    }
+    if (jobs.length > 0) {
+      const sample = jobs.slice(0, 2).map((j) => `${j.title} in ${j.location}`).join(' and ');
+      return {
+        replyText: `Yes, there ${jobs.length === 1 ? 'is 1 open job' : `are ${jobs.length} open jobs`}: ${sample}. Should I open Find Work to show them?`,
+        action: { type: 'none' },
+        nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
+      };
+    }
+    return {
+      replyText: 'I could not find open jobs matching that right now. Want to see all open jobs in Find Work?',
+      action: { type: 'none' },
+      nextProposal: { type: 'navigate', path: '/find-work', label: 'Find Work' },
+    };
+  }
+
+  // 12. Smart Fallback
   return {
     replyText:
-      'I can help you search jobs, apply, post a job, update your profile, check bookings, or change language. Try saying "Show me painter jobs" or "Open my bookings."',
+      `I heard "${text}". I can help you find jobs, check available workers or pay rates, post a job, update your profile, or open any page. What would you like to do?`,
     action: { type: 'none' },
   };
 }

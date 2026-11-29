@@ -55,16 +55,26 @@ export function isAssistantSpeaking(): boolean {
 
 /**
  * Speaks conversational text strictly when browser TTS is supported
- * AND a matching voice is installed for the target language.
- * Uses natural conversational rhythm and sentence chunking.
+ * AND a matching voice is installed. If the target language has no
+ * installed OS voice (e.g. Windows without Telugu pack) and the text
+ * itself is Latin/English script, falls back to the best English voice
+ * so the assistant still speaks aloud instead of staying silent.
  */
 export function speakInLanguage(
   text: string,
   lang: Language,
   options?: Omit<SpeechOptions, 'lang'>
 ): boolean {
-  return browserSpeechEngine.speak(text, {
-    lang,
-    ...options,
-  });
+  const hasTargetVoice = browserSpeechEngine.selectBestVoice(lang, options?.voiceURI) !== null;
+  if (hasTargetVoice) {
+    return browserSpeechEngine.speak(text, { lang, ...options });
+  }
+
+  const isLatinScript = /^[\x20-\x7E\u20B9–—‘’“”]+$/.test(text.trim());
+  if (lang !== 'english' && isLatinScript) {
+    return browserSpeechEngine.speak(text, { ...options, lang: 'english' });
+  }
+
+  options?.onEnd?.();
+  return false;
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DEMO_JOBS, DEMO_BOOKINGS } from '../src/data/demo.ts';
+import { DEMO_JOBS, DEMO_BOOKINGS, DEMO_WORKERS } from '../src/data/demo.ts';
 import { planAssistantResponse, type AssistantDecisionContext } from '../src/assistant/intelligence.ts';
 import { computeJobDistanceKm, haversineKm, LOCALITY_COORDS } from '../src/engine/location.ts';
 
@@ -12,6 +12,7 @@ function makeContext(overrides: Partial<AssistantDecisionContext> = {}): Assista
     currentUser: { id: 'w1', role: 'worker', name: 'Ramesh Kumar' },
     hasActiveFormBridge: false,
     activeJobs: DEMO_JOBS,
+    availableWorkers: DEMO_WORKERS,
     focusedJobIndex: 0,
     userBookings: DEMO_BOOKINGS,
     searchContext: {},
@@ -127,4 +128,19 @@ test('location engine calculates real Haversine distance and never fakes denied 
     DEMO_JOBS[3] // Kuppam
   );
   assert.ok(d !== null && d > 80);
+});
+
+test('assistant intelligence reasons over real workers, wages, and open jobs', () => {
+  const wageQ = planAssistantResponse('How much do painters earn?', makeContext());
+  assert.ok(wageQ.replyText.includes('painter'));
+  assert.ok(wageQ.replyText.includes('rupees'));
+
+  const availQ = planAssistantResponse('Who is available?', makeContext());
+  assert.ok(availQ.replyText.includes('available worker'));
+
+  const jobsQ = planAssistantResponse('Are there any jobs in Chittoor?', makeContext());
+  assert.ok(jobsQ.replyText.includes('open job'));
+
+  const hi = planAssistantResponse('Hello', makeContext());
+  assert.ok(hi.replyText.includes('Ramesh Kumar'));
 });

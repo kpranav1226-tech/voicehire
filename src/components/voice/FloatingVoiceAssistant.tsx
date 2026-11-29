@@ -78,6 +78,8 @@ export function FloatingVoiceAssistant() {
     speechSupported,
     speechServiceUnavailable,
     permissionDenied,
+    autoListen,
+    setAutoListen,
     pendingConfirmation,
     pendingProposal,
     startMic,
@@ -391,6 +393,20 @@ export function FloatingVoiceAssistant() {
               )}
 
               <div className="flex items-center gap-1">
+                {speechSupported && !speechServiceUnavailable && (
+                  <button
+                    type="button"
+                    onClick={() => setAutoListen(!autoListen)}
+                    title="Auto-listen after assistant replies"
+                    className={`px-2 py-1 rounded text-[10px] font-semibold border cursor-pointer ${
+                      autoListen
+                        ? 'bg-primary-50 border-primary-200 text-primary-800'
+                        : 'bg-surface-50 border-surface-300 text-ink-500'
+                    }`}
+                  >
+                    Auto-listen: {autoListen ? 'On' : 'Off'}
+                  </button>
+                )}
                 {isSpeaking && (
                   <Button type="button" size="sm" variant="danger" onClick={stopSpeakingNow} aria-label="Stop speaking">
                     <Square size={11} fill="currentColor" className="mr-1" aria-hidden="true" />

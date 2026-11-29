@@ -31,6 +31,8 @@ export interface AssistantContextValue {
   speechSupported: boolean;
   speechServiceUnavailable: boolean;
   permissionDenied: boolean;
+  autoListen: boolean;
+  setAutoListen: (enabled: boolean) => void;
   pendingConfirmation: PendingConfirmation | null;
   pendingProposal: PendingProposal | null;
   activeJobs: Job[];

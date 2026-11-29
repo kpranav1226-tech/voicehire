@@ -10,35 +10,35 @@ import { PROFESSION_LABELS } from '../types/index.ts';
 
 export const PROFESSION_KEYWORDS: Record<Profession, string[]> = {
   electrician: [
-    'electrician', 'electrical', 'wiring', 'wire', 'fan', 'mcb', 'fuse',
+    'electrician', 'electricians', 'electrical', 'wiring', 'wire', 'fan', 'mcb', 'fuse',
     'switch', 'light', 'ac repair', 'inverter', 'solar', 'cctv', 'current', 'bijli',
     'ఎలక్ట్రీషియన్', 'కరెంట్', 'వైరింగ్', 'इलेक्ट्रीशियन', 'बिजली', 'எலக்ட்ரீஷியன்', 'மின்சாரம்',
     'ಎಲೆಕ್ಟ್ರಿಷಿಯನ್', 'इलेक्ट्रिशियन', 'ইলেকট্রিশিয়ান', 'ઇલેક્ટ્રિશિયન', 'الیکٹریشن',
   ],
   plumber: [
-    'plumber', 'plumbing', 'pipe', 'leak', 'leaking', 'tap', 'bathroom',
+    'plumber', 'plumbers', 'plumbing', 'pipe', 'leak', 'leaking', 'tap', 'bathroom',
     'toilet', 'sink', 'basin', 'water tank', 'motor', 'drain',
     'ప్లంబర్', 'పైప్', 'నీరు', 'प्लंबर', 'नल', 'पाइप', 'பிளம்பர்', 'குழாய்',
     'ಪ್ಲಂಬರ್', 'প্লাম্বার', 'پلمبر',
   ],
   painter: [
-    'painter', 'painting', 'paint', 'wall', 'walls', 'putty', 'texture',
+    'painter', 'painters', 'painting', 'paint', 'wall', 'walls', 'putty', 'texture',
     'whitewash', 'waterproofing', 'primer', 'rooms',
     'పెయింటర్', 'పెయింటింగ్', 'రంగు', 'पेंटर', 'रंगाई', 'पेंट', 'பெயிண்டர்',
     'ಪೇಂಟರ್', 'পেইন্টার', 'پینٹر',
   ],
   carpenter: [
-    'carpenter', 'carpentry', 'wood', 'furniture', 'door', 'window',
+    'carpenter', 'carpenters', 'carpentry', 'wood', 'furniture', 'door', 'window',
     'cupboard', 'shelf', 'shelving', 'plywood', 'polish',
     'కార్పెంటర్', 'వడ్రంగి', 'बढ़ई', 'कारपेंटर', 'लकड़ी', 'தச்சர்', 'ಬಡಗಿ', 'सुतार', 'কাঠমিস্ত্রি', 'بڑھئی',
   ],
   decorator: [
-    'decorator', 'decoration', 'decorate', 'wedding', 'event', 'flower',
+    'decorator', 'decorators', 'decoration', 'decorate', 'wedding', 'event', 'flower',
     'stage', 'lighting design', 'mandap', 'function',
     'డెకరేటర్', 'అలంకరణ', 'डेकोरेटर', 'सजावट', 'அலங்காரம்', 'ಡೆಕೋರೇಟರ್', 'ডেকোরেটর', 'ڈیکوریٹر',
   ],
   household_helper: [
-    'helper', 'household', 'cleaning', 'clean', 'maid', 'cook', 'cooking',
+    'helper', 'helpers', 'household', 'cleaning', 'clean', 'maid', 'cook', 'cooking',
     'laundry', 'elder care', 'baby care', 'vessel', 'sweep', 'mop',
     'పనిమనిషి', 'ఇంటి పని', 'శుభ్రం', 'सफाई', 'कामवाली', 'घरेलू', 'வீட்டு வேலை', 'ಮನೆ ಕೆಲಸ', 'গৃহকর্মী', 'گھریلو',
   ],
